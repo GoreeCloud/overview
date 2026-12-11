@@ -10,10 +10,21 @@ import (
 )
 
 func execute(args []string, in io.Reader, out io.Writer) error {
-	if len(args) == 5 && args[0] == "assurance-delta" {
+	if len(args) == 5 && (args[0] == "assurance-delta" || args[0] == "assurance-brief") {
 		raw, e := io.ReadAll(io.LimitReader(in, assurance.MaxPairInput+1))
 		if e != nil {
 			return fmt.Errorf("assurance pair unavailable")
+		}
+		if args[0] == "assurance-brief" {
+			brief, e := assurance.Brief(raw, args[1], args[2], args[3], args[4])
+			if e != nil {
+				return e
+			}
+			n, e := io.WriteString(out, brief)
+			if e == nil && n != len(brief) {
+				return io.ErrShortWrite
+			}
+			return e
 		}
 		r, e := assurance.ComparePair(raw, args[1], args[2], args[3], args[4])
 		if e != nil {
@@ -36,7 +47,7 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 }
 func main() {
 	if e := execute(os.Args[1:], os.Stdin, os.Stdout); e != nil {
-		fmt.Fprintln(os.Stderr, "Assurance input refused; see assurance or assurance-delta syntax in documentation")
+		fmt.Fprintln(os.Stderr, "Assurance input refused; see assurance, assurance-delta or assurance-brief syntax in documentation")
 		os.Exit(2)
 	}
 }

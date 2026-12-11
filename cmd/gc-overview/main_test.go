@@ -39,3 +39,28 @@ func TestDeltaCLI(t *testing.T) {
 		t.Fatal("wrong pin admitted")
 	}
 }
+
+type shortWriter struct{}
+
+func (shortWriter) Write(p []byte) (int, error) { return len(p) - 1, nil }
+
+func TestBriefCLI(t *testing.T) {
+	raw := `{"schema":1,"observations":[]}`
+	pin := fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
+	pair := `{"prior":` + raw + `,"current":` + raw + `}`
+	args := []string{"assurance-brief", pin, pin, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"}
+	var out bytes.Buffer
+	if e := execute(args, strings.NewReader(pair), &out); e != nil || !strings.HasPrefix(out.String(), "# GoreeCloud Assurance Brief") {
+		t.Fatal(e)
+	}
+	if e := execute(args, strings.NewReader(pair), shortWriter{}); e == nil {
+		t.Fatal("short write accepted")
+	}
+	out.Reset()
+	if e := execute(append(args, "--apply"), strings.NewReader(pair), &out); e == nil || out.Len() != 0 {
+		t.Fatal("invalid command admitted")
+	}
+	if e := execute(args, strings.NewReader(pair+strings.Repeat(" ", 34000)), &out); e == nil || out.Len() != 0 {
+		t.Fatal("oversize input rendered")
+	}
+}
