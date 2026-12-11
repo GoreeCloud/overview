@@ -46,3 +46,19 @@ CI uses existing pinned checkout/setup-go action revisions and read-only
 contents permission; no persisted checkout credentials or module fetching
 during Go commands. Hosted toolchain acquisition is separate. Source
 verification does not qualify production admission or platform integrations.
+
+## Assurance Brief — private review handoff
+
+    gc-overview assurance-brief PRIOR_SHA256 CURRENT_SHA256 PRIOR_AS_OF CURRENT_AS_OF < pair.json
+
+Reuses the exact same pair validation as Delta before any output is emitted.
+Produces deterministic UTF-8 Markdown with semantic headings and plain-text
+review reasons, not an HTML app or verified GoreeCloud UI implementation.
+Preserves every simultaneous review reason and all seven catalog entries,
+omits digest references and caller pins, and explicitly states every
+unqualified assurance predicate. Even zero comparison review conditions
+does not establish release clearance. Output contains no arbitrary notes
+or remote URLs. Intended for authorized owner-local review; the output
+may reveal development status and must not be published indiscriminately.
+No persisted export, telemetry, network operation or new grant. The caller
+owns file redirection and retention; no claim of atomic file publication.
