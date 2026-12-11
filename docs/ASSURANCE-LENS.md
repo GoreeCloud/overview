@@ -62,3 +62,30 @@ or remote URLs. Intended for authorized owner-local review; the output
 may reveal development status and must not be published indiscriminately.
 No persisted export, telemetry, network operation or new grant. The caller
 owns file redirection and retention; no claim of atomic file publication.
+
+## Assurance Trail — bounded checkpoint review
+
+    gc-overview assurance-trail EXPECTED_TRAIL_SHA256 < trail.json
+
+The independently retained digest covers the exact UTF-8 wrapper bytes,
+including the ordered checkpoint membership and nominated clocks. Wrapper
+schema is exactly {"schema":1,"checkpoints":[...]}; each checkpoint has
+exactly as_of, input_sha256 and input (a complete Lens input object).
+Each nested digest covers the exact nested object bytes. Two to eight
+checkpoints, strictly advancing UTC clocks, 16KiB per Lens input and
+133120 bytes total. No claim of independent custody of each nested pin
+beyond the independently retained wrapper digest. Preserve the exact
+bundle; never replace an expected digest just to pass a check.
+
+Reuse validated Lens projections and Delta's adjacent comparison. Each
+capability has ordered checkpoint observations and independent review
+reasons. Compare a present observation with all earlier present
+observations to flag timestamp regression or same-time disagreement
+across missing intervals. Reappearance after a gap is explicit. Earlier
+review conditions remain visible even when endpoints match. Counts mean
+review conditions observed in the submitted checkpoints, not current
+unresolved incidents. No claim of history completeness, authenticated
+sources, clocks, provenance or underlying evidence. Does not discover
+omitted snapshots, establish continuous availability or grant production
+authorization. Output omits pins and evidence references; caller owns
+private retention. No live data, network, persistence or new dependencies.
