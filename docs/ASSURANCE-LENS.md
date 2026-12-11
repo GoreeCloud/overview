@@ -23,3 +23,26 @@ Wardveil and GoreeShield are required-unqualified. No public deployment.
 
 Local verification: offline Go standard library only, go test -race ./...,
 go vet ./..., go build ./..., and formatting check. No third-party modules.
+
+## Assurance Delta — evidence comparison
+
+    gc-overview assurance-delta PRIOR_SHA256 CURRENT_SHA256 PRIOR_AS_OF CURRENT_AS_OF < pair.json
+
+The pair is an exact JSON object with only prior and current members, each
+holding a complete Assurance Lens input object. The separate pins cover
+the exact nested object bytes from opening to closing brace, not surrounding
+wrapper whitespace. The wrapper is bounded to 2*16KiB+256 bytes. Review clocks
+must advance strictly; identical retained input objects are allowed to show
+aging. Compare reported stages and evidence references independently, flag
+timestamp regression, same-time conflict, disappearance and missing/stale
+evidence. All reported stage/reference changes and newly appearing observations
+require review. No ordering of maturity stages is inferred. A refresh may
+reuse a digest and is not proof of new evidence. No raw evidence digests,
+identifiers or paths in Delta output. Exit 0 indicates successful comparison,
+not review clearance. No authenticated source, clock, history, underlying
+evidence or production authorization. No collector, persistence or live data.
+
+CI uses existing pinned checkout/setup-go action revisions and read-only
+contents permission; no persisted checkout credentials or module fetching
+during Go commands. Hosted toolchain acquisition is separate. Source
+verification does not qualify production admission or platform integrations.
