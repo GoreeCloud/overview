@@ -20,7 +20,7 @@ const host = "localhost:8790"
 
 func ask(t *testing.T, method, target, to string, header ...string) *http.Response {
 	t.Helper()
-	hub, err := collect.New(time.Now, demo.Sources(time.Now())...)
+	hub, err := collect.New(time.Now, nil, demo.Sources(time.Now())...)
 	if err != nil {
 		t.Fatal(err)
 	}

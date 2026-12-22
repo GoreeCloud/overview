@@ -17,6 +17,7 @@ import (
 	"github.com/GoreeCloud/overview/internal/connector/assurancefile"
 	"github.com/GoreeCloud/overview/internal/connector/github"
 	"github.com/GoreeCloud/overview/internal/demo"
+	"github.com/GoreeCloud/overview/internal/history"
 	"github.com/GoreeCloud/overview/internal/observation"
 	"github.com/GoreeCloud/overview/internal/web"
 )
@@ -24,6 +25,7 @@ import (
 type options struct {
 	port       int
 	sample     bool
+	data       string
 	connectors []observation.Connector
 }
 
@@ -34,6 +36,7 @@ func parseServe(args []string, now time.Time) (options, error) {
 	f.SetOutput(io.Discard)
 	f.IntVar(&o.port, "port", 8790, "")
 	f.BoolVar(&o.sample, "sample", false, "")
+	f.StringVar(&o.data, "data", "", "")
 	f.StringVar(&owner, "github", "", "")
 	f.StringVar(&file, "assurance", "", "")
 	f.StringVar(&pin, "assurance-sha256", "", "")
@@ -50,6 +53,9 @@ func parseServe(args []string, now time.Time) (options, error) {
 		// Invented and real data must never share a screen.
 		if owner != "" || file != "" {
 			return o, errors.New("--sample cannot be combined with a real source")
+		}
+		if o.data != "" {
+			return o, errors.New("--sample cannot be saved with --data")
 		}
 		o.connectors = demo.Sources(now.UTC())
 		return o, nil
@@ -72,7 +78,14 @@ func serve(args []string, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	hub, err := collect.New(time.Now, o.connectors...)
+	var store *history.Store
+	if o.data != "" {
+		if store, err = history.Open(o.data); err != nil {
+			return err
+		}
+		defer store.Close()
+	}
+	hub, err := collect.New(time.Now, store, o.connectors...)
 	if err != nil {
 		return err
 	}
@@ -90,7 +103,8 @@ func serve(args []string, out io.Writer) error {
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
 		WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10,
 	}
-	go hub.Run(ctx)
+	collected := make(chan struct{})
+	go func() { hub.Run(ctx); close(collected) }()
 	go func() {
 		<-ctx.Done()
 		end, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -98,7 +112,10 @@ func serve(args []string, out io.Writer) error {
 		_ = server.Shutdown(end)
 	}()
 	fmt.Fprintf(out, "Overview is at http://localhost:%s (this computer only). Press Ctrl+C to stop.\n", port)
-	if err := server.Serve(listener); !errors.Is(err, http.ErrServerClosed) {
+	err = server.Serve(listener)
+	stop()
+	<-collected // Let a save finish before the folder is released.
+	if !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
 	return nil
