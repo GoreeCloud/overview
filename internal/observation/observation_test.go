@@ -13,13 +13,13 @@ func about() Descriptor {
 	return Descriptor{ID: "test", Name: "Test", Scope: "Test only.", LinkHost: "example.org",
 		Kinds: []Kind{{Name: "thing", Label: "Things", Metrics: []Metric{
 			{Name: "size", Label: "Size", Type: Count}, {Name: "note", Label: "Note", Type: Text},
-			{Name: "seen", Label: "Seen", Type: Time}, {Name: "on", Label: "On", Type: Flag}}}},
+			{Name: "seen", Label: "Seen", Type: Time}, {Name: "on", Label: "On", Type: Flag}, {Name: "full", Label: "Full", Type: Percent}}}},
 		Every: time.Minute, StaleAfter: time.Hour, Timeout: time.Second}
 }
 
 func thing() Entity {
 	return Entity{ID: "thing/1", Kind: "thing", Name: "One", Link: "https://example.org/one", ObservedAt: now,
-		Values: map[string]Value{"size": CountOf(1), "note": TextOf("fine"), "seen": TimeOf(now), "on": FlagOf(true)}}
+		Values: map[string]Value{"size": CountOf(1), "note": TextOf("fine"), "seen": TimeOf(now), "on": FlagOf(true), "full": PercentOf(100)}}
 }
 
 func TestCheckAcceptsDeclaredData(t *testing.T) {
@@ -28,7 +28,7 @@ func TestCheckAcceptsDeclaredData(t *testing.T) {
 		t.Fatal(err)
 	}
 	out, err := json.Marshal(thing())
-	if err != nil || !strings.Contains(string(out), `"values":{"note":"fine","on":true,"seen":"2026-01-02T03:04:05Z","size":1}`) {
+	if err != nil || !strings.Contains(string(out), `"values":{"full":100,"note":"fine","on":true,"seen":"2026-01-02T03:04:05Z","size":1}`) {
 		t.Fatal(string(out), err)
 	}
 	if out, _ = json.Marshal(never); strings.Contains(string(out), "observed_at") {
@@ -42,6 +42,9 @@ func TestCheckRefusesTheWholeBatch(t *testing.T) {
 		"undeclared value":     func(e *Entity) { e.Values["token"] = TextOf("x") },
 		"wrong type":           func(e *Entity) { e.Values["size"] = TextOf("1") },
 		"untyped value":        func(e *Entity) { e.Values["size"] = Value{} },
+		"over 100 percent":     func(e *Entity) { e.Values["full"] = PercentOf(101) },
+		"negative percent":     func(e *Entity) { e.Values["full"] = PercentOf(-1) },
+		"count for percent":    func(e *Entity) { e.Values["full"] = CountOf(1) },
 		"negative count":       func(e *Entity) { e.Values["size"] = CountOf(-1) },
 		"long text":            func(e *Entity) { e.Values["note"] = TextOf(strings.Repeat("a", 201)) },
 		"line break":           func(e *Entity) { e.Values["note"] = TextOf("a\nb") },

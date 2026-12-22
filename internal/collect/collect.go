@@ -160,7 +160,7 @@ func (h *Hub) attempt(ctx context.Context, s *source) time.Duration {
 	s.mu.Unlock()
 	switch {
 	case err == nil:
-		record = record.Next(batch, now)
+		record = record.Next(s.about, batch, now)
 		if h.store != nil {
 			notSaved = h.store.Save(s.about, record) != nil
 		}

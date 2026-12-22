@@ -46,7 +46,7 @@ type Record struct {
 }
 
 // Next returns the record after a new accepted read. It does not alter r.
-func (r Record) Next(batch observation.Batch, at time.Time) Record {
+func (r Record) Next(d observation.Descriptor, batch observation.Batch, at time.Time) Record {
 	next := Record{At: at, Batch: batch}
 	known := map[string]observation.Entity{}
 	for _, list := range [][]observation.Entity{r.Batch.Entities, r.Unseen} {
@@ -64,7 +64,7 @@ func (r Record) Next(batch observation.Batch, at time.Time) Record {
 		case !existed:
 			fresh = append(fresh, Change{At: at, Kind: e.Kind, ID: e.ID, Name: e.Name, What: Added})
 		default:
-			fresh = append(fresh, compare(old, e, at)...)
+			fresh = append(fresh, compare(d, old, e, at)...)
 		}
 	}
 	for _, list := range [][]observation.Entity{r.Batch.Entities, r.Unseen} {
@@ -86,7 +86,7 @@ func (r Record) Next(batch observation.Batch, at time.Time) Record {
 	return next
 }
 
-func compare(old, e observation.Entity, at time.Time) []Change {
+func compare(d observation.Descriptor, old, e observation.Entity, at time.Time) []Change {
 	var out []Change
 	add := func(metric string, before, after *observation.Value) {
 		out = append(out, Change{At: at, Kind: e.Kind, ID: e.ID, Name: e.Name, What: Changed, Metric: metric, Before: before, After: after})
@@ -111,7 +111,7 @@ func compare(old, e observation.Entity, at time.Time) []Change {
 	for _, m := range metrics {
 		before, had := old.Values[m]
 		after, has := e.Values[m]
-		if had && has && before.Equal(after) {
+		if d.Volatile(e.Kind, m) || (had && has && before.Equal(after)) {
 			continue
 		}
 		var b, a *observation.Value

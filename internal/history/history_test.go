@@ -19,14 +19,14 @@ func about() observation.Descriptor {
 	return observation.Descriptor{ID: "test", Name: "Test", Scope: "Test only.", Subject: "alice", LinkHost: "example.org",
 		Kinds: []observation.Kind{{Name: "thing", Label: "Things", Metrics: []observation.Metric{
 			{Name: "size", Label: "Size", Type: observation.Count}, {Name: "note", Label: "Note", Type: observation.Text},
-			{Name: "seen", Label: "Seen", Type: observation.Time}, {Name: "on", Label: "On", Type: observation.Flag}}}},
+			{Name: "seen", Label: "Seen", Type: observation.Time}, {Name: "on", Label: "On", Type: observation.Flag}, {Name: "load", Label: "Load", Type: observation.Percent, Volatile: true}}}},
 		Every: time.Minute, StaleAfter: time.Hour, Timeout: time.Second}
 }
 
 func thing(id string, size int64) observation.Entity {
 	return observation.Entity{ID: id, Kind: "thing", Name: "Thing " + id, Link: "https://example.org/" + id, ObservedAt: start,
 		Values: map[string]observation.Value{"size": observation.CountOf(size), "note": observation.TextOf("fine <&>"),
-			"seen": observation.TimeOf(start), "on": observation.FlagOf(true)}}
+			"seen": observation.TimeOf(start), "on": observation.FlagOf(true), "load": observation.PercentOf(size % 100)}}
 }
 
 func batch(e ...observation.Entity) observation.Batch { return observation.Batch{Entities: e} }
@@ -46,7 +46,7 @@ func summary(changes []Change) string {
 }
 
 func TestNextFindsChanges(t *testing.T) {
-	r := Record{}.Next(batch(thing("a", 1), thing("b", 1), thing("c", 1)), start)
+	r := Record{}.Next(about(), batch(thing("a", 1), thing("b", 1), thing("c", 1)), start)
 	if len(r.Changes) != 0 {
 		t.Fatal("the first read was reported as changes:", summary(r.Changes))
 	}
@@ -56,7 +56,7 @@ func TestNextFindsChanges(t *testing.T) {
 	delete(later.Values, "note")
 	same := thing("a", 1)
 	same.ObservedAt = start.Add(time.Hour)
-	next := r.Next(batch(same, later, thing("d", 1)), start.Add(time.Hour))
+	next := r.Next(about(), batch(same, later, thing("d", 1)), start.Add(time.Hour))
 	want := `b changed name "Thing b">"Renamed"; b changed status "Not assessed">"Needs attention"; b changed note "fine <&>">null; b changed size 1>2; d added; c removed`
 	got := strings.NewReplacer(`\u003c`, "<", `\u003e`, ">", `\u0026`, "&").Replace(summary(next.Changes))
 	if got != want {
@@ -65,42 +65,42 @@ func TestNextFindsChanges(t *testing.T) {
 	if len(r.Changes) != 0 || len(r.Batch.Entities) != 3 {
 		t.Fatal("the earlier record was altered")
 	}
-	last := next.Next(batch(same, later), start.Add(2*time.Hour))
+	last := next.Next(about(), batch(same, later), start.Add(2*time.Hour))
 	if !strings.HasPrefix(summary(last.Changes), "d removed; b changed name") {
 		t.Fatal("changes are not newest first:", summary(last.Changes))
 	}
 }
 
 func TestIncompleteReadIsNotARemoval(t *testing.T) {
-	r := Record{}.Next(batch(thing("a", 1), thing("b", 1)), start)
+	r := Record{}.Next(about(), batch(thing("a", 1), thing("b", 1)), start)
 	partial := batch(thing("a", 1))
 	partial.Partial = "One page missing."
-	r = r.Next(partial, start.Add(time.Hour))
-	r = r.Next(partial, start.Add(2*time.Hour))
+	r = r.Next(about(), partial, start.Add(time.Hour))
+	r = r.Next(about(), partial, start.Add(2*time.Hour))
 	if len(r.Changes) != 0 || len(r.Batch.Entities) != 1 || len(r.Unseen) != 1 {
 		t.Fatal(summary(r.Changes), len(r.Batch.Entities), len(r.Unseen))
 	}
-	if back := r.Next(batch(thing("a", 1), thing("b", 5)), start.Add(3*time.Hour)); summary(back.Changes) != "b changed size 1>5" || len(back.Unseen) != 0 {
+	if back := r.Next(about(), batch(thing("a", 1), thing("b", 5)), start.Add(3*time.Hour)); summary(back.Changes) != "b changed size 1>5" || len(back.Unseen) != 0 {
 		t.Fatal(summary(back.Changes))
 	}
-	if gone := r.Next(batch(thing("a", 1)), start.Add(3*time.Hour)); summary(gone.Changes) != "b removed" {
+	if gone := r.Next(about(), batch(thing("a", 1)), start.Add(3*time.Hour)); summary(gone.Changes) != "b removed" {
 		t.Fatal(summary(gone.Changes))
 	}
 }
 
 func TestRetention(t *testing.T) {
-	r := Record{}.Next(batch(thing("a", 0)), start)
-	r = r.Next(batch(thing("a", 1)), start)
-	r = r.Next(batch(thing("a", 2)), start.Add(MaxAge))
+	r := Record{}.Next(about(), batch(thing("a", 0)), start)
+	r = r.Next(about(), batch(thing("a", 1)), start)
+	r = r.Next(about(), batch(thing("a", 2)), start.Add(MaxAge))
 	if len(r.Changes) != 2 {
 		t.Fatal("a change was removed too early")
 	}
-	r = r.Next(batch(thing("a", 3)), start.Add(MaxAge+time.Second))
+	r = r.Next(about(), batch(thing("a", 3)), start.Add(MaxAge+time.Second))
 	if summary(r.Changes) != "a changed size 2>3; a changed size 1>2" {
 		t.Fatal(summary(r.Changes))
 	}
 	for i := int64(0); i < MaxChanges+10; i++ {
-		r = r.Next(batch(thing("a", 100+i)), start.Add(MaxAge+time.Hour))
+		r = r.Next(about(), batch(thing("a", 100+i)), start.Add(MaxAge+time.Hour))
 	}
 	if len(r.Changes) != MaxChanges || summary(r.Changes[:1]) != fmt.Sprintf("a changed size %d>%d", 100+MaxChanges+8, 100+MaxChanges+9) {
 		t.Fatal(len(r.Changes), summary(r.Changes[:1]))
@@ -118,11 +118,11 @@ func open(t *testing.T, dir string) *Store {
 }
 
 func sample() Record {
-	r := Record{}.Next(batch(thing("a", 1), thing("b", 1), thing("c", 1)), start)
+	r := Record{}.Next(about(), batch(thing("a", 1), thing("b", 1), thing("c", 1)), start)
 	never := observation.Entity{ID: "n", Kind: "thing", Name: "Never", Status: observation.Unknown, Reason: "Never seen"}
 	b := batch(thing("a", 2), thing("b", 1), never)
 	b.Partial = "One page missing."
-	return r.Next(b, start.Add(time.Hour))
+	return r.Next(about(), b, start.Add(time.Hour))
 }
 
 func same(t *testing.T, got, want Record) {
@@ -165,7 +165,7 @@ func TestSaveRestoreElsewhereAndErase(t *testing.T) {
 	}
 	same(t, r, sample())
 	// Loaded values must compare equal, or every restart would invent changes.
-	if again := r.Next(batch(thing("a", 2), thing("b", 1), thing("c", 1), r.Batch.Entities[2]), now); len(again.Changes) != len(r.Changes) {
+	if again := r.Next(about(), batch(thing("a", 2), thing("b", 1), thing("c", 1), r.Batch.Entities[2]), now); len(again.Changes) != len(r.Changes) {
 		t.Fatal("a restart invented changes:", summary(again.Changes))
 	}
 	if err := s.Erase(about()); err != nil {
@@ -222,7 +222,7 @@ func TestLoadedDataIsCheckedAgain(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "data"))
 	strict := about()
 	strict.LinkHost = "" // Links that were once accepted no longer are.
-	complete := Record{}.Next(batch(thing("a", 1)), start)
+	complete := Record{}.Next(about(), batch(thing("a", 1)), start)
 	hidden := complete
 	hidden.Batch, hidden.Unseen = batch(), complete.Batch.Entities
 	for name, r := range map[string]Record{"shown": complete, "unseen": hidden} {
@@ -240,10 +240,10 @@ func TestLoadedDataIsCheckedAgain(t *testing.T) {
 
 func TestUndeclaredDataIsDroppedOnLoad(t *testing.T) {
 	s := open(t, filepath.Join(t.TempDir(), "data"))
-	r := Record{}.Next(batch(thing("a", 1)), start)
+	r := Record{}.Next(about(), batch(thing("a", 1)), start)
 	changed := thing("a", 2)
 	changed.Values["note"] = observation.TextOf("private")
-	r = r.Next(batch(changed), start)
+	r = r.Next(about(), batch(changed), start)
 	if err := s.Save(about(), r); err != nil {
 		t.Fatal(err)
 	}

@@ -127,6 +127,7 @@ function show(value, type) {
   if (value === undefined) return el("span", "Not reported", "more");
   if (type === "time") return time(value);
   if (type === "flag") return el("span", value ? "Yes" : "No");
+  if (type === "percent") return el("span", value + "%", "number");
   if (type === "count") return el("span", value.toLocaleString(), "number");
   return el("span", value);
 }
@@ -159,7 +160,7 @@ function drawTable() {
     button.type = "button";
     button.dataset.column = c.name;
     button.addEventListener("click", () => {
-      sort = { column: c.name, down: active ? !sort.down : c.type === "time" || c.type === "count" };
+      sort = { column: c.name, down: active ? !sort.down : c.type !== "text" && c.type !== undefined };
       drawTable();
     });
     cell.append(button);

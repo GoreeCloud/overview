@@ -133,6 +133,10 @@ async function sample(browser, width, scheme) {
   assert.equal(await page.isVisible("#table"), false);
   await page.fill("#search", "");
 
+  await page.selectOption("#kind", { label: "Devices from Sample network" });
+  assert.match(await page.innerText("#table tbody tr"), /41%/, "percentages are shown as such");
+  await page.selectOption("#kind", { index: 0 });
+
   // The keyboard alone: skip link first, then sorting without losing the place.
   await page.evaluate(() => { document.activeElement.blur(); getSelection().removeAllRanges(); });
   await page.reload();

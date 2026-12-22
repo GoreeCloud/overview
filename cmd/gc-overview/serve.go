@@ -16,6 +16,7 @@ import (
 	"github.com/GoreeCloud/overview/internal/collect"
 	"github.com/GoreeCloud/overview/internal/connector/assurancefile"
 	"github.com/GoreeCloud/overview/internal/connector/github"
+	"github.com/GoreeCloud/overview/internal/connector/servertools"
 	"github.com/GoreeCloud/overview/internal/demo"
 	"github.com/GoreeCloud/overview/internal/history"
 	"github.com/GoreeCloud/overview/internal/observation"
@@ -31,13 +32,14 @@ type options struct {
 
 func parseServe(args []string, now time.Time) (options, error) {
 	var o options
-	var owner, file, pin string
+	var owner, file, pin, servers string
 	f := flag.NewFlagSet("serve", flag.ContinueOnError)
 	f.SetOutput(io.Discard)
 	f.IntVar(&o.port, "port", 8790, "")
 	f.BoolVar(&o.sample, "sample", false, "")
 	f.StringVar(&o.data, "data", "", "")
 	f.StringVar(&owner, "github", "", "")
+	f.StringVar(&servers, "servers", "", "")
 	f.StringVar(&file, "assurance", "", "")
 	f.StringVar(&pin, "assurance-sha256", "", "")
 	if err := f.Parse(args); err != nil {
@@ -51,7 +53,7 @@ func parseServe(args []string, now time.Time) (options, error) {
 	}
 	if o.sample {
 		// Invented and real data must never share a screen.
-		if owner != "" || file != "" {
+		if owner != "" || file != "" || servers != "" {
 			return o, errors.New("--sample cannot be combined with a real source")
 		}
 		if o.data != "" {
@@ -66,6 +68,9 @@ func parseServe(args []string, now time.Time) (options, error) {
 			return o, err
 		}
 		o.connectors = append(o.connectors, c)
+	}
+	if servers != "" {
+		o.connectors = append(o.connectors, servertools.New(servers))
 	}
 	if file != "" {
 		o.connectors = append(o.connectors, assurancefile.New(file, pin))
