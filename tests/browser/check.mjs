@@ -25,7 +25,12 @@ async function open(browser, server, width, colorScheme) {
   await page.emulateMedia({ colorScheme });
   page.problems = [];
   page.on("pageerror", (e) => page.problems.push(String(e)));
-  page.on("console", (m) => { if (m.type() === "error") page.problems.push(m.text()); });
+  page.on("console", (m) => { if (m.type() === "error") page.problems.push(`${m.text()} (${m.location().url}:${m.location().lineNumber})`); });
+  // Say exactly what the page's security policy blocked.
+  await page.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => {
+    const target = e.target instanceof Element ? e.target.outerHTML.slice(0, 200) : e.target.nodeName;
+    console.error("blocked by policy: " + JSON.stringify([e.effectiveDirective, e.blockedURI, e.sourceFile, e.lineNumber, e.sample, target]));
+  }));
   page.on("request", (r) => { if (!r.url().startsWith(server.url)) page.problems.push("outside request: " + r.url()); });
   await page.goto(server.url);
   await restoreDevice(page, colorScheme);
