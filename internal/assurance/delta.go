@@ -60,7 +60,12 @@ func ComparePair(raw []byte, priorPin, currentPin, priorClock, currentClock stri
 	if e != nil {
 		return Delta{}, refused
 	}
-	d := Delta{Schema: 1, Kind: "goreecloud-assurance-delta", PriorAsOf: priorClock, CurrentAsOf: currentClock, BothInputDigestsMatched: true}
+	return compareReports(prior, current), nil
+}
+
+// Only callers with freshly validated, fixed-catalog reports may use this.
+func compareReports(prior, current Report) Delta {
+	d := Delta{Schema: 1, Kind: "goreecloud-assurance-delta", PriorAsOf: prior.AsOf, CurrentAsOf: current.AsOf, BothInputDigestsMatched: true}
 	for i, a := range prior.Indicators {
 		b := current.Indicators[i]
 		c := Change{Capability: a.Capability, Owner: a.Owner, BeforeState: a.State, AfterState: b.State, BeforeStage: a.ReportedStage, AfterStage: b.ReportedStage}
@@ -97,5 +102,5 @@ func ComparePair(raw []byte, priorPin, currentPin, priorClock, currentClock stri
 		}
 		d.Changes = append(d.Changes, c)
 	}
-	return d, nil
+	return d
 }

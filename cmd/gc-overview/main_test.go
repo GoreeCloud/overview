@@ -64,3 +64,22 @@ func TestBriefCLI(t *testing.T) {
 		t.Fatal("oversize input rendered")
 	}
 }
+
+func TestTrailCLI(t *testing.T) {
+	raw := `{"schema":1,"observations":[]}`
+	nested := fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
+	trail := fmt.Sprintf(`{"schema":1,"checkpoints":[{"as_of":"2026-01-01T00:00:00Z","input_sha256":%q,"input":%s},{"as_of":"2026-01-02T00:00:00Z","input_sha256":%q,"input":%s}]}`, nested, raw, nested, raw)
+	pin := fmt.Sprintf("%x", sha256.Sum256([]byte(trail)))
+	args := []string{"assurance-trail", pin}
+	var out bytes.Buffer
+	if e := execute(args, strings.NewReader(trail), &out); e != nil || !strings.Contains(out.String(), `"capabilities_with_review_history":7`) {
+		t.Fatal(e)
+	}
+	if e := execute(args, strings.NewReader(trail), shortWriter{}); e == nil {
+		t.Fatal("short write accepted")
+	}
+	out.Reset()
+	if e := execute(args, strings.NewReader(trail+" "), &out); e == nil || out.Len() != 0 {
+		t.Fatal("wrong pin accepted")
+	}
+}

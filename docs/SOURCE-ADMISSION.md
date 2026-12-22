@@ -3,7 +3,7 @@
 Overview main is documentation-only and was observed unprotected on
 December 11, 2026. A tested branch is not admitted merely because it has
 green CI. Keep draft stack #1 planning, #2 Lens, #3 Delta and the Brief
-candidate separate until the exact dependency sequence is reviewed.
+candidate #4 and subsequent Trail candidate separate until the exact dependency sequence is reviewed.
 
 Before any protected source merge:
 - Independently review the current main and every proposed base/head/tree.
