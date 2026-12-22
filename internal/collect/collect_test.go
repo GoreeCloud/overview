@@ -41,7 +41,7 @@ func batch(c *clock) observation.Batch {
 
 func hub(t *testing.T, c *clock, connectors ...observation.Connector) *Hub {
 	t.Helper()
-	h, err := New(c.now, connectors...)
+	h, err := New(c.now, nil, connectors...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -190,10 +190,10 @@ func TestRunStops(t *testing.T) {
 
 func TestNewRefusesBadConnectors(t *testing.T) {
 	c := &clock{}
-	if _, err := New(c.now, fake{id: "one"}, fake{id: "one"}); err == nil {
+	if _, err := New(c.now, nil, fake{id: "one"}, fake{id: "one"}); err == nil {
 		t.Fatal("duplicate accepted")
 	}
-	if _, err := New(c.now, fake{id: "Not Valid"}); err == nil {
+	if _, err := New(c.now, nil, fake{id: "Not Valid"}); err == nil {
 		t.Fatal("invalid descriptor accepted")
 	}
 	if v := hub(t, c).View(); v.Sources == nil || len(v.Sources) != 0 {

@@ -97,6 +97,7 @@ func TestDescriptorValidate(t *testing.T) {
 		"duplicate kind":   func(d *Descriptor) { d.Kinds = append(d.Kinds, d.Kinds[0]) },
 		"unknown type":     func(d *Descriptor) { d.Kinds[0].Metrics[0].Type = "blob" },
 		"duplicate metric": func(d *Descriptor) { d.Kinds[0].Metrics[1].Name = "size" },
+		"reserved name":    func(d *Descriptor) { d.Kinds[0].Metrics[1].Name = "status" },
 	} {
 		d := about()
 		change(&d)

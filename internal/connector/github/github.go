@@ -12,6 +12,7 @@ import (
 	"net/url"
 	"regexp"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/GoreeCloud/overview/internal/observation"
@@ -49,6 +50,7 @@ func (c *Connector) Describe() observation.Descriptor {
 	return observation.Descriptor{
 		ID: "github", Name: "GitHub",
 		Scope:    "Public repository details for " + c.owner + ". No code, private repositories or sign-in.",
+		Subject:  strings.ToLower(c.owner),
 		LinkHost: "github.com",
 		Kinds: []observation.Kind{{Name: "repository", Label: "Repositories", Metrics: []observation.Metric{
 			{Name: "last-push", Label: "Last push", Type: observation.Time},

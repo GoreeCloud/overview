@@ -55,6 +55,9 @@ type Descriptor struct {
 	ID    string
 	Name  string
 	Scope string // One plain sentence: what is read, and what is not.
+	// Subject is what this source was pointed at, such as an account name. Saved
+	// history is only reused for the same subject.
+	Subject string
 	// LinkHost is the only host entity links may point to. Empty allows none.
 	LinkHost   string
 	Kinds      []Kind
@@ -76,6 +79,30 @@ func CountOf(n int64) Value    { return Value{kind: Count, count: n} }
 func TimeOf(t time.Time) Value { return Value{kind: Time, at: t.UTC()} }
 func TextOf(s string) Value    { return Value{kind: Text, text: s} }
 func FlagOf(b bool) Value      { return Value{kind: Flag, flag: b} }
+
+func (v Value) Equal(o Value) bool {
+	return v.kind == o.kind && v.count == o.count && v.at.Equal(o.at) && v.text == o.text && v.flag == o.flag
+}
+
+// ParseValue reads a value that MarshalJSON wrote.
+func ParseValue(t Type, raw json.RawMessage) (Value, error) {
+	v := Value{kind: t}
+	var err error
+	switch t {
+	case Count:
+		err = json.Unmarshal(raw, &v.count)
+	case Time:
+		err = json.Unmarshal(raw, &v.at)
+		v.at = v.at.UTC()
+	case Text:
+		err = json.Unmarshal(raw, &v.text)
+	case Flag:
+		err = json.Unmarshal(raw, &v.flag)
+	default:
+		err = errors.New("value has no type")
+	}
+	return v, err
+}
 
 func (v Value) MarshalJSON() ([]byte, error) {
 	switch v.kind {
@@ -172,7 +199,8 @@ func (d Descriptor) Validate() error {
 		kinds[k.Name] = true
 		metrics := map[string]bool{}
 		for _, m := range k.Metrics {
-			if !slug.MatchString(m.Name) || !plain(m.Label) || metrics[m.Name] {
+			// History uses "name" and "status" for the item itself.
+			if !slug.MatchString(m.Name) || !plain(m.Label) || metrics[m.Name] || m.Name == "name" || m.Name == "status" {
 				return bad("metric")
 			}
 			metrics[m.Name] = true

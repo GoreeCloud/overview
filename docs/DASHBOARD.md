@@ -1,6 +1,6 @@
 # Dashboard
 
-Internal document revision: rev.1. Last edited: 2026-12-22T11:42:32Z.
+Internal document revision: rev.2. Last edited: 2026-12-22T12:18:31Z.
 
 `gc-overview serve` starts a read-only dashboard for this computer. It is development software: not released, not deployed, and without sign-in.
 
@@ -20,9 +20,10 @@ Overview reads nothing unless you name it.
 | --- | --- |
 | `--github ACCOUNT` | The account's public repository list, every 15 minutes, without sign-in. GitHub sees your IP address |
 | `--assurance FILE --assurance-sha256 DIGEST` | One reviewed [Assurance Lens](ASSURANCE-LENS.md) file, checked against a digest you kept separately |
+| `--data FOLDER` | Nothing from outside. Keeps results and changes in this folder between restarts |
 | `--port NUMBER` | Nothing. Changes the port from 8790 |
 
-`--sample` cannot be combined with a real source.
+`--sample` cannot be combined with a real source or a data folder.
 
 ## Source states
 
@@ -45,7 +46,20 @@ An item without a health result is "not assessed". It is never shown as healthy.
 3. A result with anything undeclared, malformed or dated in the future is refused as a whole. The last accepted result stays.
 4. `GET /api/v1/overview` returns one consistent view. The page refreshes every 30 seconds.
 
-Results are kept in memory only and are gone when Overview stops.
+## Recent changes and saved history
+
+Overview compares each read with the one before and lists what was added, removed or changed. The first read is the starting point, so it lists nothing. An incomplete read never counts as a removal.
+
+Without `--data`, everything is forgotten when Overview stops. With it:
+
+- Each source has one file. It holds the last result and up to 1,000 changes from the last 90 days. The page shows the newest 100 for each source.
+- The folder must be private to your account (mode 700). Overview creates it if needed. Only one Overview can use it at a time.
+- A save replaces the whole file in one step, so a crash or power cut leaves the old or the new version.
+- When a source refuses access, its file is deleted. Copies in your backups are not.
+- A damaged file, one from another version, or one for a different GitHub account stops Overview from starting. The file is left as it is.
+- The files are not encrypted. Use an encrypted disk if that matters.
+
+**Back up:** copy the `.json` files at any time. **Restore:** stop Overview, put the files back in the folder, and start it again. **Start over:** stop Overview and move the source's file away.
 
 ## Add a connector
 

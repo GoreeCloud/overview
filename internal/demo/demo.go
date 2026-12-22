@@ -40,13 +40,14 @@ func Sources(start time.Time) []observation.Connector {
 		{Name: "system", Label: "System", Type: observation.Text},
 	}}
 
-	code := func(int64) (observation.Batch, error) {
+	code := func(call int64) (observation.Batch, error) {
 		var b observation.Batch
+		extra := map[bool]int64{true: 2}[call > 1] // So that a change can be seen.
 		for i, n := range []string{"sample-atlas", "sample-beacon", "sample-cedar", "sample-drift-with-a-much-longer-repository-name"} {
 			b.Entities = append(b.Entities, observation.Entity{ID: "repository/" + n, Kind: "repository", Name: n, ObservedAt: start,
 				Values: map[string]observation.Value{
 					"last-push":  observation.TimeOf(start.Add(-time.Duration(1+i*i*9) * time.Hour)),
-					"open-items": observation.CountOf(int64(i * 3)), "archived": observation.FlagOf(i == 2),
+					"open-items": observation.CountOf(int64(i*3) + extra*int64(i%2)), "archived": observation.FlagOf(i == 2),
 				}})
 		}
 		return b, nil

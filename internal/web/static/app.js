@@ -8,6 +8,7 @@ const STATES = {
   denied: ["Access refused", "bad"], unavailable: ["Unavailable", "bad"],
 };
 let data = null, loadedAt = 0, timer = 0, busy = false;
+let allChanges = false;
 let sort = { column: "name", down: false };
 
 function el(tag, text, className) {
@@ -53,6 +54,7 @@ function drawAttention() {
   for (const s of data.sources) {
     const [label, tone] = STATES[s.state] || ["Unknown", ""];
     if (s.state !== "current" && s.state !== "waiting") items.push(row(label, tone, s.name, [s.detail || ""]));
+    if (s.not_saved) items.push(row("Not saved", "bad", s.name, ["The last update couldn't be saved. Check the data folder and free space."]));
     for (const e of s.entities) {
       if (e.status === "attention" || e.status === "unknown") {
         items.push(row(e.status === "attention" ? "Attention" : "Unknown", e.status === "attention" ? "warn" : "", e.name, [e.reason + " · " + s.name]));
@@ -65,6 +67,35 @@ function drawAttention() {
   $("calm").textContent = data.sources.some((s) => s.state === "waiting")
     ? "Still waiting for the first answer from some sources."
     : "No source reported a problem. Sources that don't report health aren't assessed.";
+}
+
+function describe(change, source) {
+  const kind = source.kinds.find((k) => k.name === change.kind);
+  if (change.what === "added") return [`Added to ${kind.label} · ${source.name}`];
+  if (change.what === "removed") return [`No longer in ${kind.label} · ${source.name}`];
+  const metric = { name: { label: "Name", type: "text" }, status: { label: "Status", type: "text" } }[change.metric]
+    || kind.metrics.find((m) => m.name === change.metric);
+  // The earlier time adds nothing to "Last push: 5 minutes ago".
+  const values = metric.type === "time" ? [show(change.after, "time")]
+    : [show(change.before, metric.type), " → ", show(change.after, metric.type)];
+  return [metric.label + ": ", ...values, " · " + source.name];
+}
+
+function drawChanges() {
+  const all = data.sources.flatMap((s) => s.changes.map((c) => ({ c, s }))).sort((a, b) => new Date(b.c.at) - new Date(a.c.at));
+  $("changes").replaceChildren(...all.slice(0, allChanges ? all.length : 8).map(({ c, s }) => {
+    const item = el("li"), when = el("span", undefined, "when"), body = el("div"), line = el("p", undefined, "more");
+    when.append(time(c.at));
+    line.append(...describe(c, s));
+    body.append(el("p", c.name, "name"), line);
+    item.append(when, body);
+    return item;
+  }));
+  $("more").hidden = allChanges || all.length <= 8;
+  $("more").textContent = `Show all ${all.length}`;
+  $("quiet").hidden = data.saved && all.length > 0;
+  $("quiet").textContent = (all.length ? "" : "No changes seen yet. ")
+    + (data.saved ? "" : "Changes are forgotten when Overview stops, unless you start it with a data folder.");
 }
 
 function drawSources() {
@@ -172,6 +203,7 @@ function draw() {
   $("updated").replaceChildren("Checked ", time(new Date(loadedAt).toISOString()));
   if (data.sources.length === 0) return;
   drawAttention();
+  drawChanges();
   drawSources();
   drawKinds();
   drawTable();
@@ -213,6 +245,7 @@ $("theme").addEventListener("click", () => {
   theme(next);
   try { localStorage.setItem("theme", next); } catch { /* not kept */ }
 });
+$("more").addEventListener("click", () => { allChanges = true; drawChanges(); $("changes-title").focus(); });
 $("kind").addEventListener("change", drawTable);
 $("search").addEventListener("input", drawTable);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });

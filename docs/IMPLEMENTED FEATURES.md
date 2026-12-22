@@ -1,6 +1,6 @@
 # Implemented features
 
-Internal document revision: rev.2. Last edited: 2026-12-22T11:54:55Z.
+Internal document revision: rev.3. Last edited: 2026-12-22T12:18:31Z.
 
 All of this is development source. Nothing is released or deployed.
 
@@ -8,7 +8,9 @@ All of this is development source. Nothing is released or deployed.
 | --- | --- | --- |
 | Dashboard | Go tests for the server. The page was checked by hand-run scripts in Chromium at 320, 375 and 1280 pixels, in light and dark themes | Other browsers, screen readers and real phones are untested. The browser check is not in CI |
 | Connector contract | Tests that undeclared, malformed and future data is refused | |
-| Collector | Tests for crash, hang, denial, back-off, request limits and stale data | Memory only, so there is no history |
+| Collector | Tests for crash, hang, denial, back-off, request limits and stale data | |
+| Recent changes | Tests for additions, removals, changed values and incomplete reads | Shows what changed between reads, not everything that happened in between |
+| Saved history | Tests for restart, damage, wrong version, wrong account, failed saves, deletion after refused access, and restoring a copy elsewhere. The real program was killed 60 times while running and always started again with usable history | Linux only so far. Not encrypted. A real power cut is untested |
 | GitHub source | Tests against a local stand-in server. One live read on December 22, 2026 returned 69 public repositories in full, with only declared fields | Failures and request limits were only tested against the stand-in |
 | Assurance file source | Tests with synthetic files | Stages are reported by the reviewer, not verified |
 | Assurance Lens, Delta, Brief and Trail | Existing tests. See [Assurance Lens](ASSURANCE-LENS.md) | Offline commands only |

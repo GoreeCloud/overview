@@ -22,7 +22,7 @@ func TestParseServe(t *testing.T) {
 	for _, args := range []string{
 		"--sample --github Example", "--sample --assurance f --assurance-sha256 " + pin,
 		"--assurance f", "--assurance-sha256 " + pin, "--port 0", "--port 70000",
-		"--github ../x", "--address 0.0.0.0", "extra",
+		"--github ../x", "--address 0.0.0.0", "extra", "--sample --data folder",
 	} {
 		if _, err := parseServe(strings.Fields(args), time.Now()); err == nil {
 			t.Errorf("%q accepted", args)

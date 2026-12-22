@@ -1,6 +1,6 @@
 # Changelogs
 
-Internal document revision: rev.2. Last edited: 2026-12-22T11:54:55Z.
+Internal document revision: rev.3. Last edited: 2026-12-22T12:18:31Z.
 
 No version has been released.
 
@@ -8,6 +8,8 @@ No version has been released.
 
 ### 2026-12-22
 
+- Added a list of recent changes, and saved history with `--data FOLDER`.
+- A restart no longer reads GitHub again before the normal 15 minutes have passed, if saved history is used.
 - Ran the GitHub source against GitHub for the first time. It read 69 public repositories in full.
 - Protected `main`: changes need a pull request, and force pushes and deletion are blocked.
 - Added the first dashboard, `gc-overview serve`, with sample data, source states, search and sorting.
