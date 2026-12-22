@@ -6,7 +6,7 @@ All of this is development source. Nothing is released or deployed.
 
 | Feature | Evidence | Limits |
 | --- | --- | --- |
-| Dashboard | Go tests for the server. CI opens the page in Chromium, Firefox and WebKit at 320, 375 and 1280 pixels, in light and dark themes. It checks source states, search, sorting, keyboard use, contrast, touch size and a lost connection | Screen readers and real phones are untested. WebKit on Linux is close to Safari, but not the same |
+| Dashboard | Go tests for the server. CI opens the page in Chromium, Firefox and WebKit at 320, 375 and 1280 pixels, in light and dark themes. It checks source states, search, sorting, keyboard use, contrast, touch size and a lost connection | Screen readers and real phones are untested. WebKit on Linux is close to Safari, but not the same. There, the security policy blocks inline styles inside WebKit's own menu, which the check excuses |
 | Connector contract | Tests that undeclared, malformed and future data is refused | |
 | Collector | Tests for crash, hang, denial, back-off, request limits and stale data | |
 | Recent changes | Tests for additions, removals, changed values and incomplete reads | Shows what changed between reads, not everything that happened in between |

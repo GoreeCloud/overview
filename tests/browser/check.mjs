@@ -25,16 +25,26 @@ async function open(browser, server, width, colorScheme) {
   await page.emulateMedia({ colorScheme });
   page.problems = [];
   page.on("pageerror", (e) => page.problems.push(String(e)));
-  page.on("console", (m) => { if (m.type() === "error") page.problems.push(`${m.text()} (${m.location().url}:${m.location().lineNumber})`); });
+  page.on("console", (m) => { if (m.type() === "error") page.problems.push(m.text()); });
   // Say exactly what the page's security policy blocked.
   await page.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => {
-    const target = e.target instanceof Element ? e.target.outerHTML.slice(0, 200) : e.target.nodeName;
-    console.error("blocked by policy: " + JSON.stringify([e.effectiveDirective, e.blockedURI, e.sourceFile, e.lineNumber, e.sample, target]));
+    const target = e.target instanceof Element ? e.target.cloneNode().outerHTML.slice(0, 200) : e.target.nodeName;
+    console.error(`blocked by policy: ${e.effectiveDirective} ${e.blockedURI} on ${target}`);
   }));
   page.on("request", (r) => { if (!r.url().startsWith(server.url)) page.problems.push("outside request: " + r.url()); });
   await page.goto(server.url);
   await restoreDevice(page, colorScheme);
   return page;
+}
+
+// WebKit on Linux styles the inside of its own menus with inline styles, which
+// the page's policy blocks. The menu still works and the page has no inline
+// style, so the policy stays strict and exactly this pair of messages is excused.
+function problems(page) {
+  if (page.context().browser().browserType().name() !== "webkit") return page.problems;
+  const own = 'blocked by policy: style-src-attr inline on <select id="kind"></select>';
+  let excused = page.problems.filter((p) => p === own).length;
+  return page.problems.filter((p) => p !== own && !(p.startsWith("Refused to apply a stylesheet because its hash") && excused-- > 0));
 }
 
 // The test tool's Firefox forgets the emulated device theme when a page loads.
@@ -149,7 +159,7 @@ async function sample(browser, width, scheme) {
   assert.deepEqual((await page.evaluate(measure)).faint, []);
   await page.reload();
   assert.equal(await page.getAttribute("html", "data-gc-theme"), other, "the chosen theme is remembered");
-  assert.deepEqual(page.problems, []);
+  assert.deepEqual(problems(page), []);
 
   // Losing the program must not look like good news, or empty the page.
   await page.waitForSelector("#table tbody tr");
@@ -168,7 +178,7 @@ async function empty(browser) {
   await page.waitForSelector("#empty:visible");
   assert.equal(await page.isVisible("#content"), false);
   assert.deepEqual(await page.evaluate(measure), { faint: [], small: [], wide: false });
-  assert.deepEqual(page.problems, []);
+  assert.deepEqual(problems(page), []);
   await page.context().close();
   await server.stop();
   checks += 1;
