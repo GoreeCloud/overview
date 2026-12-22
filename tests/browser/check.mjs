@@ -71,7 +71,13 @@ async function sample(browser, width, scheme) {
   assert.equal(await page.locator("#changes li").count(), 2);
 
   assert.equal(await page.isVisible("#sample"), true, "sample data must be labeled");
-  assert.equal(await page.getAttribute("html", "data-gc-theme"), scheme, "the system theme is followed");
+  const other = scheme === "dark" ? "light" : "dark";
+  const themeIs = (name) => page.waitForFunction((t) => document.documentElement.dataset.gcTheme === t, name, { timeout: 5000 });
+  await themeIs(scheme);
+  await page.emulateMedia({ colorScheme: other }); // The device switches while the page is open.
+  await themeIs(other);
+  await page.emulateMedia({ colorScheme: scheme });
+  await themeIs(scheme);
   const states = await page.locator("#sources .state").allInnerTexts();
   assert.deepEqual(states, ["Up to date", "Incomplete", "Last update failed", "Access refused", "Unavailable"]);
   assert.equal(await page.locator("#attention li").count(), 6);
@@ -105,8 +111,11 @@ async function sample(browser, width, scheme) {
   assert.equal((await names())[0], "sample-drift-with-a-much-longer-repository-name");
 
   await page.click("#theme");
-  const other = scheme === "dark" ? "light" : "dark";
-  assert.equal(await page.getAttribute("html", "data-gc-theme"), other);
+  await themeIs(other);
+  await page.emulateMedia({ colorScheme: other });
+  await page.emulateMedia({ colorScheme: scheme });
+  await page.waitForTimeout(100);
+  assert.equal(await page.getAttribute("html", "data-gc-theme"), other, "the person's choice wins over the device");
   assert.deepEqual((await page.evaluate(measure)).faint, []);
   await page.reload();
   assert.equal(await page.getAttribute("html", "data-gc-theme"), other, "the chosen theme is remembered");
