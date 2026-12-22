@@ -23,3 +23,19 @@ func TestCLI(t *testing.T) {
 		t.Fatal("oversize accepted")
 	}
 }
+
+func TestDeltaCLI(t *testing.T) {
+	raw := `{"schema":1,"observations":[]}`
+	pin := fmt.Sprintf("%x", sha256.Sum256([]byte(raw)))
+	pair := `{"prior":` + raw + `,"current":` + raw + `}`
+	args := []string{"assurance-delta", pin, pin, "2026-01-01T00:00:00Z", "2026-01-02T00:00:00Z"}
+	var out bytes.Buffer
+	if e := execute(args, strings.NewReader(pair), &out); e != nil || !strings.Contains(out.String(), `"review_required_count":7`) {
+		t.Fatal(e)
+	}
+	out.Reset()
+	args[2] = strings.Repeat("0", 64)
+	if e := execute(args, strings.NewReader(pair), &out); e == nil || out.Len() != 0 {
+		t.Fatal("wrong pin admitted")
+	}
+}
