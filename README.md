@@ -25,3 +25,7 @@ This repository is an initial source home, not a deployed product. Contributions
 ## License
 
 Original repository source is licensed under Apache-2.0. See [LICENSE](LICENSE). Third-party material retains its applicable licenses.
+
+## Assurance Lens (development source foundation)
+
+A bounded offline CLI projects explicitly submitted, digest-pinned evidence observations into seven fixed indicators. See [Assurance Lens](docs/ASSURANCE-LENS.md). This is not the dashboard application or a live integration; authentication, deployment and platform qualification are outstanding.
