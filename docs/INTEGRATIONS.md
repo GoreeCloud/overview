@@ -1,6 +1,6 @@
 # Integrations
 
-Internal document revision: rev.2. Last edited: 2026-12-22T12:37:21Z.
+Internal document revision: rev.3. Last edited: 2026-12-22T17:45:25Z.
 
 | System | Status |
 | --- | --- |
@@ -11,6 +11,9 @@ Internal document revision: rev.2. Last edited: 2026-12-22T12:37:21Z.
 | Wardveil | Not connected |
 | GoreeShield | Not connected. Overview collects no usage data |
 | GitHub | Development. Public repository list only, no sign-in. Keeps name, link, last push, open item count, main language and archived state |
+| Server Tools | Development. Reads its private report files, checked against version `9080e94`. Uses its warning levels |
+| Headless | Not used. It only opens its own built-in page, so it cannot test this one yet. Playwright covers the gap |
+| Codi | Not used. It has no networking or threads yet |
 | Assurance Lens | Development. Reads one local file |
 
 Overview itself contains no third-party Go or JavaScript packages. Its browser tests use Playwright (`playwright-core` 1.64.1, Apache-2.0), locked by checksum.

@@ -38,6 +38,7 @@ func Sources(start time.Time) []observation.Connector {
 	}}
 	devices := observation.Kind{Name: "device", Label: "Devices", Metrics: []observation.Metric{
 		{Name: "system", Label: "System", Type: observation.Text},
+		{Name: "disk-used", Label: "Disk used", Type: observation.Percent, Volatile: true},
 	}}
 
 	code := func(call int64) (observation.Batch, error) {
@@ -68,7 +69,7 @@ func Sources(start time.Time) []observation.Connector {
 			return observation.Batch{}, observation.ErrUnavailable
 		}
 		return observation.Batch{Entities: []observation.Entity{{ID: "device/sample-laptop", Kind: "device", Name: "sample-laptop",
-			ObservedAt: start, Values: map[string]observation.Value{"system": observation.TextOf("Linux")}}}}, nil
+			ObservedAt: start, Values: map[string]observation.Value{"system": observation.TextOf("Linux"), "disk-used": observation.PercentOf(41)}}}}, nil
 	}
 	fail := func(err error) func(int64) (observation.Batch, error) {
 		return func(int64) (observation.Batch, error) { return observation.Batch{}, err }

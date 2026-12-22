@@ -1,6 +1,6 @@
 # Dashboard
 
-Internal document revision: rev.3. Last edited: 2026-12-22T12:37:21Z.
+Internal document revision: rev.4. Last edited: 2026-12-22T17:45:25Z.
 
 `gc-overview serve` starts a read-only dashboard for this computer. It is development software: not released, not deployed, and without sign-in.
 
@@ -19,6 +19,7 @@ Overview reads nothing unless you name it.
 | Option | Reads |
 | --- | --- |
 | `--github ACCOUNT` | The account's public repository list, every 15 minutes, without sign-in. GitHub sees your IP address |
+| `--servers FOLDER` | The report files that GoreeCloud Server Tools writes on this computer. See [Servers](#servers) |
 | `--assurance FILE --assurance-sha256 DIGEST` | One reviewed [Assurance Lens](ASSURANCE-LENS.md) file, checked against a digest you kept separately |
 | `--data FOLDER` | Nothing from outside. Keeps results and changes in this folder between restarts |
 | `--port NUMBER` | Nothing. Changes the port from 8790 |
@@ -45,6 +46,23 @@ An item without a health result is "not assessed". It is never shown as healthy.
 2. The collector runs each connector with a time limit. A source that fails, hangs or crashes does not affect the others. Repeated failures wait longer, up to an hour, and request limits are respected.
 3. A result with anything undeclared, malformed or dated in the future is refused as a whole. The last accepted result stays.
 4. `GET /api/v1/overview` returns one consistent view. The page refreshes every 30 seconds.
+
+## Servers
+
+`--servers FOLDER` shows each server's memory and disk use, how many containers run or are stopped, and how many services have failed. Overview only reads files that [Server Tools](https://github.com/GoreeCloud/server-tools) already writes. It has no connection to Docker or to any server, so it cannot start, stop or change anything.
+
+| Shown as | When |
+| --- | --- |
+| Needs attention | Disk at 80% or more, memory above 85%, a failed service, a container that is restarting or dead, or Docker not answering |
+| Unknown | No report for 30 minutes, container and service numbers older than 2 hours, or something could not be checked |
+| OK | Everything above was checked and is fine |
+
+- An old report never shows its numbers, only when it arrived.
+- Stopped containers are counted but are not a problem by themselves.
+- Reports have no container or service names, so Overview cannot say which one failed.
+- Memory and disk use change constantly, so they are not listed as changes. A change of status is.
+- Files must be private to your account. Links and shared files are refused.
+- Server Tools checks signatures. Overview does not, and trusts the folder.
 
 ## Recent changes and saved history
 
@@ -81,7 +99,7 @@ CI also runs it with `firefox` and `webkit`. The tool is only used for testing a
 
 ## Security limits
 
-- It listens on `127.0.0.1` only, and this cannot be changed. Other people signed in to the same computer can open it.
+- It listens on `127.0.0.1` only, and this cannot be changed. Other people signed in to the same computer can open it, including any server numbers you show.
 - It answers only `GET` and `HEAD`, checks the address used, and refuses requests from other websites.
 - There is no sign-in because GoreeCloud Identity is not connected yet. Do not put it behind a public proxy.
 - It holds no credentials. A future source that needs one requires its own review first.

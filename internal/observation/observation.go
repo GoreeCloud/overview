@@ -32,16 +32,19 @@ var (
 type Type string
 
 const (
-	Count Type = "count"
-	Time  Type = "time"
-	Text  Type = "text"
-	Flag  Type = "flag"
+	Count   Type = "count"
+	Percent Type = "percent" // A whole number from 0 to 100.
+	Time    Type = "time"
+	Text    Type = "text"
+	Flag    Type = "flag"
 )
 
 type Metric struct {
 	Name  string `json:"name"`
 	Label string `json:"label"`
 	Type  Type   `json:"type"`
+	// Volatile values move all the time, so they are not listed as changes.
+	Volatile bool `json:"-"`
 }
 
 type Kind struct {
@@ -76,6 +79,7 @@ type Value struct {
 }
 
 func CountOf(n int64) Value    { return Value{kind: Count, count: n} }
+func PercentOf(n int64) Value  { return Value{kind: Percent, count: n} }
 func TimeOf(t time.Time) Value { return Value{kind: Time, at: t.UTC()} }
 func TextOf(s string) Value    { return Value{kind: Text, text: s} }
 func FlagOf(b bool) Value      { return Value{kind: Flag, flag: b} }
@@ -89,7 +93,7 @@ func ParseValue(t Type, raw json.RawMessage) (Value, error) {
 	v := Value{kind: t}
 	var err error
 	switch t {
-	case Count:
+	case Count, Percent:
 		err = json.Unmarshal(raw, &v.count)
 	case Time:
 		err = json.Unmarshal(raw, &v.at)
@@ -106,7 +110,7 @@ func ParseValue(t Type, raw json.RawMessage) (Value, error) {
 
 func (v Value) MarshalJSON() ([]byte, error) {
 	switch v.kind {
-	case Count:
+	case Count, Percent:
 		return json.Marshal(v.count)
 	case Time:
 		return json.Marshal(v.at)
@@ -205,7 +209,7 @@ func (d Descriptor) Validate() error {
 			}
 			metrics[m.Name] = true
 			switch m.Type {
-			case Count, Time, Text, Flag:
+			case Count, Percent, Time, Text, Flag:
 			default:
 				return bad("metric type")
 			}
@@ -254,13 +258,25 @@ func (d Descriptor) Check(b Batch, now time.Time) error {
 			if !ok || v.kind != want {
 				return ErrInvalid
 			}
-			if (v.kind == Text && !plain(v.text)) || (v.kind == Count && v.count < 0) ||
+			if (v.kind == Text && !plain(v.text)) || ((v.kind == Count || v.kind == Percent) && v.count < 0) || (v.kind == Percent && v.count > 100) ||
 				(v.kind == Time && (v.at.IsZero() || v.at.After(latest))) {
 				return ErrInvalid
 			}
 		}
 	}
 	return nil
+}
+
+// Volatile reports whether a value should be left out of the list of changes.
+func (d Descriptor) Volatile(kind, metric string) bool {
+	for _, k := range d.Kinds {
+		for _, m := range k.Metrics {
+			if k.Name == kind && m.Name == metric {
+				return m.Volatile
+			}
+		}
+	}
+	return false
 }
 
 func (d Descriptor) linkAllowed(link string) bool {
