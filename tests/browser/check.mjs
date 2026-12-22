@@ -28,7 +28,8 @@ async function open(browser, server, width, colorScheme) {
   page.on("console", (m) => { if (m.type() === "error") page.problems.push(m.text()); });
   // Say exactly what the page's security policy blocked.
   await page.addInitScript(() => document.addEventListener("securitypolicyviolation", (e) => {
-    const target = e.target instanceof Element ? e.target.cloneNode().outerHTML.slice(0, 200) : e.target.nodeName;
+    // Read only: even copying a menu makes WebKit send another message.
+    const target = e.target instanceof Element ? e.target.outerHTML.split(">")[0].slice(0, 200) + ">" : e.target.nodeName;
     console.error(`blocked by policy: ${e.effectiveDirective} ${e.blockedURI} on ${target}`);
   }));
   page.on("request", (r) => { if (!r.url().startsWith(server.url)) page.problems.push("outside request: " + r.url()); });
@@ -42,7 +43,7 @@ async function open(browser, server, width, colorScheme) {
 // style, so the policy stays strict and exactly this pair of messages is excused.
 function problems(page) {
   if (page.context().browser().browserType().name() !== "webkit") return page.problems;
-  const own = 'blocked by policy: style-src-attr inline on <select id="kind"></select>';
+  const own = 'blocked by policy: style-src-attr inline on <select id="kind">';
   let excused = page.problems.filter((p) => p === own).length;
   return page.problems.filter((p) => p !== own && !(p.startsWith("Refused to apply a stylesheet because its hash") && excused-- > 0));
 }
