@@ -72,7 +72,17 @@ async function sample(browser, width, scheme) {
 
   assert.equal(await page.isVisible("#sample"), true, "sample data must be labeled");
   const other = scheme === "dark" ? "light" : "dark";
-  const themeIs = (name) => page.waitForFunction((t) => document.documentElement.dataset.gcTheme === t, name, { timeout: 5000 });
+  const themeIs = async (name) => {
+    try {
+      await page.waitForFunction((t) => document.documentElement.dataset.gcTheme === t, name, { timeout: 5000 });
+    } catch {
+      const seen = await page.evaluate(() => ({
+        page: document.documentElement.dataset.gcTheme, stored: localStorage.getItem("theme"),
+        deviceDark: matchMedia("(prefers-color-scheme: dark)").matches, deviceLight: matchMedia("(prefers-color-scheme: light)").matches,
+      }));
+      assert.fail(`theme should be ${name} at ${width} pixels with a ${scheme} device: ${JSON.stringify(seen)}`);
+    }
+  };
   await themeIs(scheme);
   await page.emulateMedia({ colorScheme: other }); // The device switches while the page is open.
   await themeIs(other);
