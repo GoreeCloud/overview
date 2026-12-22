@@ -1,21 +1,19 @@
 # Overview source admission — development gate
 
-Overview main is documentation-only and was observed unprotected on
-December 11, 2026. A tested branch is not admitted merely because it has
-green CI. Keep draft stack #1 planning, #2 Lens, #3 Delta and the Brief
-candidate #4, Trail #5 and the dashboard candidate separate until the exact dependency sequence is reviewed.
+On December 22, 2026 the founder approved protecting main and merging pull
+requests #1 to #6 in order. Main now accepts changes only through a pull
+request, for administrators too. Force pushes and deletion are blocked. No
+approving review or passing check is enforced by GitHub yet, so the author
+must confirm both.
 
-Before any protected source merge:
-- Review the current main and every proposed base/head/tree.
-- Owner approve repository permission and branch-protection changes; no
-  automated modification or bypass. Establish PR-only main, enforced
-  administrator policy, no force push/deletion and exact required check
-  context. Avoid an impossible required-check dependency for the
-  planning-only branch; review bootstrap sequence and rollback separately.
-- Verify the pinned source workflow actually runs for the exact candidate
-  and its nominated base; check results and identical merged tree.
-- Record post-merge checks and canonical documentation. No promotion if
-  required evidence is missing or a base changes concurrently.
+Before any merge:
+- Review the current main and the exact proposed change.
+- Confirm that the pinned source workflow passed for the exact commit.
+- Check that the merged files are the reviewed files.
+- Record the result in the canonical documentation. Stop if evidence is
+  missing or main changes at the same time.
+- Changes to repository permissions or branch protection need the owner's
+  approval.
 
 Production and Anchor admission remain distinct. Mesh is the integration
 authority, Identity the authorization authority, Open Sync the application
