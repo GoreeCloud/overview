@@ -66,6 +66,13 @@ func execute(args []string, in io.Reader, out io.Writer) error {
 	return json.NewEncoder(out).Encode(r)
 }
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "serve" {
+		if e := serve(os.Args[2:], os.Stdout); e != nil {
+			fmt.Fprintln(os.Stderr, "Overview could not start:", e)
+			os.Exit(2)
+		}
+		return
+	}
 	if e := execute(os.Args[1:], os.Stdin, os.Stdout); e != nil {
 		fmt.Fprintln(os.Stderr, "Assurance input refused; see assurance, assurance-delta, assurance-brief or assurance-trail syntax in documentation")
 		os.Exit(2)

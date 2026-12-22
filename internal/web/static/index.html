@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en" data-gc-accent="lagoon">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoreeCloud Overview</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/gc-tokens.css">
+<link rel="stylesheet" href="/app.css">
+<script src="/app.js" defer></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header>
+  <img src="/icon.svg" alt="" width="32" height="32">
+  <h1>Overview</h1>
+  <p id="updated"></p>
+  <button id="theme" type="button">Dark theme</button>
+</header>
+<p id="sample" class="notice" hidden><strong>Sample data.</strong> Everything on this page is invented.</p>
+<p id="offline" class="notice problem" role="status"></p>
+<main id="main" tabindex="-1">
+  <p id="loading">Loading…</p>
+  <noscript><p>Overview needs JavaScript to show your sources.</p></noscript>
+  <section id="empty" hidden>
+    <h2>No sources yet</h2>
+    <p>Overview only reads what you name when you start it. For example, to list one GitHub account's public repositories:</p>
+    <pre><code>gc-overview serve --github ACCOUNT</code></pre>
+    <p>To look around with invented data first:</p>
+    <pre><code>gc-overview serve --sample</code></pre>
+  </section>
+  <div id="content" hidden>
+    <section aria-labelledby="attention-title">
+      <h2 id="attention-title">Needs attention</h2>
+      <p id="calm" hidden></p>
+      <ul id="attention"></ul>
+    </section>
+    <section aria-labelledby="sources-title">
+      <h2 id="sources-title">Sources</h2>
+      <ul id="sources"></ul>
+    </section>
+    <section aria-labelledby="inventory-title">
+      <h2 id="inventory-title">Inventory</h2>
+      <div class="controls">
+        <div><label for="kind">Show</label><select id="kind"></select></div>
+        <div><label for="search">Search by name</label><input id="search" type="search" autocomplete="off" spellcheck="false"></div>
+      </div>
+      <p id="count" role="status"></p>
+      <!-- Roles are stated because the narrow layout changes display, which drops them. -->
+      <table id="table" role="table"><caption class="hidden" id="caption"></caption><thead role="rowgroup"></thead><tbody role="rowgroup"></tbody></table>
+    </section>
+  </div>
+</main>
+</body>
+</html>
