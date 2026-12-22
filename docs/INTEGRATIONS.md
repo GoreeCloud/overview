@@ -1,12 +1,12 @@
 # Integrations
 
-Internal document revision: rev.3. Last edited: 2026-12-22T17:45:25Z.
+Internal document revision: rev.4. Last edited: 2026-12-22T18:12:43Z.
 
 | System | Status |
 | --- | --- |
 | GC UI | Partial. Uses an unmodified copy of the design tokens from [gc-ui](https://github.com/GoreeCloud/gc-ui) commit `00de723b3c4db33db5439b4cf03770ece02f7517` (MIT). A test detects edits. The components themselves are not used yet |
 | Mesh | Not connected. The GitHub source connects directly until Mesh offers a tested read-only connector |
-| Identity | Not connected. This is why the dashboard is limited to one computer |
+| Identity | Not connected. This is why the dashboard is limited to one computer. Identity's sign-in rules and engine are tested, but it is not deployed and has no accounts yet. The web sign-in code that Overview would reuse is still inside GoreeShield |
 | Open Sync | Not connected. Only the theme choice is saved, in the browser |
 | Wardveil | Not connected |
 | GoreeShield | Not connected. Overview collects no usage data |

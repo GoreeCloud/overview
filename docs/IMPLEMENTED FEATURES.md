@@ -1,6 +1,6 @@
 # Implemented features
 
-Internal document revision: rev.5. Last edited: 2026-12-22T17:45:25Z.
+Internal document revision: rev.6. Last edited: 2026-12-22T18:12:43Z.
 
 All of this is development source. Nothing is released or deployed.
 
@@ -12,7 +12,7 @@ All of this is development source. Nothing is released or deployed.
 | Recent changes | Tests for additions, removals, changed values and incomplete reads | Shows what changed between reads, not everything that happened in between |
 | Saved history | Tests for restart, damage, wrong version, wrong account, failed saves, deletion after refused access, and restoring a copy elsewhere. The real program was killed 60 times while running and always started again with usable history | Linux only so far. Not encrypted. A real power cut is untested |
 | GitHub source | Tests against a local stand-in server. One live read on December 22, 2026 returned 69 public repositories in full, with only declared fields | Failures and request limits were only tested against the stand-in |
-| Server health source | Tests for every status, old and missing reports, malformed data, and shared or linked files. The test reports were also accepted by Server Tools' own checks | Not yet run with real reports. Counts only, no container names |
+| Server health source | Tests for every status, old and missing reports, malformed data, and shared or linked files. The test reports were also accepted by Server Tools' own checks | Run once with real reports from two servers on December 22, 2026; the numbers matched. Counts only, no container names |
 | Assurance file source | Tests with synthetic files | Stages are reported by the reviewer, not verified |
 | Assurance Lens, Delta, Brief and Trail | Existing tests. See [Assurance Lens](ASSURANCE-LENS.md) | Offline commands only |
 
