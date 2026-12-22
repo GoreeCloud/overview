@@ -239,9 +239,15 @@ function theme(next) {
 }
 let saved = null;
 try { saved = localStorage.getItem("theme"); } catch { /* not kept */ }
-theme(saved === "dark" || saved === "light" ? saved : matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+if (saved !== "dark" && saved !== "light") saved = null;
+const system = matchMedia("(prefers-color-scheme: dark)");
+const follow = () => { if (!saved) theme(system.matches ? "dark" : "light"); };
+if (saved) theme(saved);
+follow();
+system.addEventListener("change", follow); // Many devices switch in the evening.
 $("theme").addEventListener("click", () => {
   const next = document.documentElement.dataset.gcTheme === "dark" ? "light" : "dark";
+  saved = next;
   theme(next);
   try { localStorage.setItem("theme", next); } catch { /* not kept */ }
 });
