@@ -1,6 +1,6 @@
 # Changelogs
 
-Internal document revision: rev.1. Last edited: 2026-12-22T11:42:32Z.
+Internal document revision: rev.2. Last edited: 2026-12-22T11:54:55Z.
 
 No version has been released.
 
@@ -8,6 +8,8 @@ No version has been released.
 
 ### 2026-12-22
 
+- Ran the GitHub source against GitHub for the first time. It read 69 public repositories in full.
+- Protected `main`: changes need a pull request, and force pushes and deletion are blocked.
 - Added the first dashboard, `gc-overview serve`, with sample data, source states, search and sorting.
 - Added the connector contract and an isolated collector with time limits, back-off and stale-data handling.
 - Added two read-only sources: public GitHub repositories and a reviewed Assurance Lens file.
