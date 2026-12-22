@@ -20,8 +20,10 @@ async function start(...options) {
 }
 
 async function open(browser, server, width, colorScheme) {
-  const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme });
+  const context = await browser.newContext({ viewport: { width, height: 800 } });
   const page = await context.newPage();
+  // Firefox ignored a dark theme that was set on the context instead.
+  await page.emulateMedia({ colorScheme });
   page.problems = [];
   page.on("pageerror", (e) => page.problems.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") page.problems.push(m.text()); });
