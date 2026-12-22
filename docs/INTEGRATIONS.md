@@ -1,0 +1,16 @@
+# Integrations
+
+Internal document revision: rev.1. Last edited: 2026-12-22T11:42:32Z.
+
+| System | Status |
+| --- | --- |
+| GC UI | Partial. Uses an unmodified copy of the design tokens from [gc-ui](https://github.com/GoreeCloud/gc-ui) commit `00de723b3c4db33db5439b4cf03770ece02f7517` (MIT). A test detects edits. The components themselves are not used yet |
+| Mesh | Not connected. The GitHub source connects directly until Mesh offers a tested read-only connector |
+| Identity | Not connected. This is why the dashboard is limited to one computer |
+| Open Sync | Not connected. Only the theme choice is saved, in the browser |
+| Wardveil | Not connected |
+| GoreeShield | Not connected. Overview collects no usage data |
+| GitHub | Development. Public repository list only, no sign-in. Keeps name, link, last push, open item count, main language and archived state |
+| Assurance Lens | Development. Reads one local file |
+
+There are no third-party Go or JavaScript packages.

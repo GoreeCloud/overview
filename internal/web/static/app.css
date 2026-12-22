@@ -1,0 +1,62 @@
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html{background:var(--gc-canvas);color:var(--gc-text);font:var(--gc-type-body)/var(--gc-line-body) var(--gc-font-ui)}
+body{margin:0 auto;max-width:var(--gc-content-wide);padding:var(--gc-space-5) clamp(var(--gc-space-4),4vw,var(--gc-space-10)) var(--gc-space-16)}
+h1,h2,p,ul{margin:0;padding:0}
+ul{list-style:none}
+h1{font-size:var(--gc-type-section);line-height:1.2}
+h2{font-size:var(--gc-type-heading);margin-bottom:var(--gc-space-3)}
+a{color:var(--gc-brand)}
+:focus-visible{outline:3px solid var(--gc-focus-ring);outline-offset:2px;border-radius:4px}
+main:focus{outline:none}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:var(--gc-space-4);top:var(--gc-space-2);background:var(--gc-surface);padding:var(--gc-space-3);z-index:var(--gc-z-toast)}
+.hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:var(--gc-space-2) var(--gc-space-3);margin-bottom:var(--gc-space-6)}
+#updated{color:var(--gc-text-soft);font-size:var(--gc-type-support);margin-left:auto}
+button,select,input{font:inherit;color:inherit;background:var(--gc-surface);border:1px solid var(--gc-outline);border-radius:var(--gc-radius-sm);min-height:var(--gc-touch-min);padding:0 var(--gc-space-4)}
+button{cursor:pointer}
+button:hover{background:var(--gc-surface-tonal)}
+.notice{background:var(--gc-brand-container);color:var(--gc-on-brand-container);border-radius:var(--gc-radius-sm);padding:var(--gc-space-3) var(--gc-space-4);margin-bottom:var(--gc-space-4)}
+.notice:empty{display:none}
+.problem{background:var(--gc-negative);color:var(--gc-on-negative)}
+section{margin-bottom:var(--gc-space-10)}
+#empty{max-width:var(--gc-content-readable)}
+#empty p{margin-top:var(--gc-space-3)}
+pre{background:var(--gc-surface-tonal);border-radius:var(--gc-radius-sm);padding:var(--gc-space-3) var(--gc-space-4);overflow-x:auto;font-family:var(--gc-font-mono);margin:var(--gc-space-2) 0 0}
+#attention li,#sources li{display:grid;grid-template-columns:8.5rem minmax(0,1fr);gap:0 var(--gc-space-4);padding:var(--gc-space-3) 0;border-top:1px solid var(--gc-outline-soft)}
+#attention li:last-child,#sources li:last-child{border-bottom:1px solid var(--gc-outline-soft)}
+.name{font-weight:600;overflow-wrap:anywhere}
+.more{color:var(--gc-text-soft);font-size:var(--gc-type-support);overflow-wrap:anywhere}
+.state{font-size:var(--gc-type-support);font-weight:600;display:flex;align-items:baseline;gap:var(--gc-space-2)}
+.state::before{font-family:var(--gc-font-mono);content:"?"}
+.good{color:var(--gc-positive)}.good::before{content:"✓"}
+.warn{color:var(--gc-warning)}.warn::before{content:"!"}
+.bad{color:var(--gc-negative)}.bad::before{content:"✕"}
+.controls{display:flex;flex-wrap:wrap;gap:var(--gc-space-4);margin-bottom:var(--gc-space-3)}
+.controls label{display:block;font-size:var(--gc-type-label);margin-bottom:var(--gc-space-1)}
+.controls>div:last-child{flex:0 1 22rem}
+.controls input{width:100%}
+#count{color:var(--gc-text-soft);font-size:var(--gc-type-support);margin-bottom:var(--gc-space-2)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;vertical-align:top;padding:var(--gc-space-2) var(--gc-space-4) var(--gc-space-2) 0;border-bottom:1px solid var(--gc-outline-soft)}
+thead th{border-bottom-color:var(--gc-outline);vertical-align:bottom}
+thead button{border:0;background:none;padding:0;font-size:var(--gc-type-support);font-weight:600;text-align:left}
+thead button:hover{text-decoration:underline}
+tbody th{font-weight:600;overflow-wrap:anywhere}
+.number{font-variant-numeric:tabular-nums}
+@media(max-width:899px){
+  #updated{order:1;width:100%;margin:0}
+  #theme{margin-left:auto}
+  #attention li,#sources li{grid-template-columns:1fr}
+  .controls>div{flex:1 1 14rem}
+  .controls select{width:100%}
+  table,tbody,tr,th,td{display:block}
+  thead tr{display:flex;flex-wrap:wrap;gap:0 var(--gc-space-4);padding-bottom:var(--gc-space-2)}
+  thead{display:block;border-bottom:1px solid var(--gc-outline)}
+  thead th{border:0;padding:0}
+  tbody tr{padding:var(--gc-space-3) 0;border-bottom:1px solid var(--gc-outline-soft)}
+  tbody th,tbody td{border:0;padding:0}
+  tbody td{display:flex;justify-content:space-between;gap:var(--gc-space-4);font-size:var(--gc-type-support)}
+  tbody td::before{content:attr(data-label);color:var(--gc-text-soft)}
+}

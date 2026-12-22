@@ -1,0 +1,19 @@
+# Changelogs
+
+Internal document revision: rev.1. Last edited: 2026-12-22T11:42:32Z.
+
+No version has been released.
+
+## Unreleased
+
+### 2026-12-22
+
+- Added the first dashboard, `gc-overview serve`, with sample data, source states, search and sorting.
+- Added the connector contract and an isolated collector with time limits, back-off and stale-data handling.
+- Added two read-only sources: public GitHub repositories and a reviewed Assurance Lens file.
+- CI now uses Go 1.27.5 instead of 1.27.4, and current pinned releases of its two actions.
+- Building now needs Go 1.24 or later instead of 1.23.
+
+### 2026-12-11
+
+- Added the offline Assurance Lens, Delta, Brief and Trail commands. See [Assurance Lens](ASSURANCE-LENS.md).
