@@ -1,0 +1,146 @@
+// Opens the real program in a real browser and checks what a person would meet.
+// Usage: node check.mjs PROGRAM ENGINE...
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
+
+const [program, ...engines] = process.argv.slice(2);
+const playwright = await import(process.env.PLAYWRIGHT_MODULE || "playwright-core");
+let port = 18790, checks = 0;
+const running = new Set();
+// A failed check must not leave a program behind, which would stall CI.
+process.on("exit", () => running.forEach((child) => child.kill()));
+
+async function start(...options) {
+  port += 1;
+  const child = spawn(program, ["serve", "--port", String(port), ...options], { stdio: ["ignore", "pipe", "inherit"] });
+  running.add(child);
+  await once(child.stdout, "data"); // Printed once it is listening.
+  return { url: `http://localhost:${port}/`, stop: async () => { child.kill(); await once(child, "exit"); running.delete(child); } };
+}
+
+async function open(browser, server, width, colorScheme) {
+  const context = await browser.newContext({ viewport: { width, height: 800 }, colorScheme });
+  const page = await context.newPage();
+  page.problems = [];
+  page.on("pageerror", (e) => page.problems.push(String(e)));
+  page.on("console", (m) => { if (m.type() === "error") page.problems.push(m.text()); });
+  page.on("request", (r) => { if (!r.url().startsWith(server.url)) page.problems.push("outside request: " + r.url()); });
+  await page.goto(server.url);
+  return page;
+}
+
+// Runs in the page. Returns text that is hard to read and controls that are hard to touch.
+function measure() {
+  const light = (color) => {
+    const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map((v) => (v /= 255) <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const behind = (node) => {
+    for (; node; node = node.parentElement) {
+      const color = getComputedStyle(node).backgroundColor;
+      if (color !== "transparent" && !/, 0\)$/.test(color)) return color;
+    }
+    return "rgb(255, 255, 255)";
+  };
+  const shown = (node) => node.getClientRects().length > 0;
+  const faint = [], small = [];
+  for (const node of document.querySelectorAll("body *")) {
+    if (!shown(node) || ![...node.childNodes].some((c) => c.nodeType === 3 && c.data.trim())) continue;
+    const pair = [light(getComputedStyle(node).color), light(behind(node))].sort((a, b) => b - a);
+    const ratio = (pair[0] + 0.05) / (pair[1] + 0.05);
+    if (ratio < 4.5) faint.push(`${node.textContent.trim().slice(0, 30)} ${ratio.toFixed(2)}`);
+  }
+  for (const node of document.querySelectorAll("button, select, input")) {
+    if (shown(node) && node.getBoundingClientRect().height < 43.5) small.push(node.id || node.textContent);
+  }
+  return { faint, small, wide: document.documentElement.scrollWidth > innerWidth };
+}
+
+async function sample(browser, width, scheme) {
+  const server = await start("--sample");
+  // The second read of each source brings the changes and the first failure.
+  for (let tries = 0; ; tries += 1) {
+    const { sources } = await (await fetch(server.url + "api/v1/overview")).json();
+    if (sources[0].changes.length === 2 && sources[2].state === "delayed") break;
+    assert(tries < 100, "sample data never settled");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  const page = await open(browser, server, width, scheme);
+  await page.waitForSelector("#changes li");
+  assert.equal(await page.locator("#changes li").count(), 2);
+
+  assert.equal(await page.isVisible("#sample"), true, "sample data must be labeled");
+  assert.equal(await page.getAttribute("html", "data-gc-theme"), scheme, "the system theme is followed");
+  const states = await page.locator("#sources .state").allInnerTexts();
+  assert.deepEqual(states, ["Up to date", "Incomplete", "Last update failed", "Access refused", "Unavailable"]);
+  assert.equal(await page.locator("#attention li").count(), 6);
+  assert.match(await page.innerText("#changes li:first-child"), /Open issues and pull requests: \d+ → \d+ · Sample code host/);
+  assert.match(await page.innerText("#quiet"), /forgotten when Overview stops/);
+  assert.deepEqual(await page.evaluate(measure), { faint: [], small: [], wide: false });
+
+  const names = () => page.getByRole("rowheader").allInnerTexts();
+  // The narrow layout changes how the table is displayed, and some browsers then
+  // stop treating it as a table unless every part states its role.
+  assert.equal(await page.locator("table:not([role]), table :is(thead, tbody, tr, th, td):not([role])").count(), 0, "table roles");
+  assert.equal((await names()).length, 4);
+  await page.fill("#search", "CED");
+  assert.deepEqual(await names(), ["sample-cedar"]);
+  assert.equal(await page.innerText("#count"), "1 of 4 match");
+  await page.fill("#search", "nothing");
+  assert.equal(await page.isVisible("#table"), false);
+  await page.fill("#search", "");
+
+  // The keyboard alone: skip link first, then sorting without losing the place.
+  await page.evaluate(() => { document.activeElement.blur(); getSelection().removeAllRanges(); });
+  await page.reload();
+  await page.waitForSelector("#table tbody tr");
+  await page.locator("body").press(browser.browserType().name() === "webkit" ? "Alt+Tab" : "Tab"); // Safari's own shortcut for links.
+  assert.equal(await page.evaluate(() => document.activeElement.className), "skip");
+  const column = page.locator('[data-column="open-items"]');
+  await column.focus();
+  await column.press("Enter");
+  assert.equal(await page.locator('th[aria-sort="descending"]').innerText().then((t) => t.startsWith("Open issues")), true);
+  assert.equal(await page.evaluate(() => document.activeElement.dataset.column), "open-items", "focus is kept after sorting");
+  assert.equal((await names())[0], "sample-drift-with-a-much-longer-repository-name");
+
+  await page.click("#theme");
+  const other = scheme === "dark" ? "light" : "dark";
+  assert.equal(await page.getAttribute("html", "data-gc-theme"), other);
+  assert.deepEqual((await page.evaluate(measure)).faint, []);
+  await page.reload();
+  assert.equal(await page.getAttribute("html", "data-gc-theme"), other, "the chosen theme is remembered");
+  assert.deepEqual(page.problems, []);
+
+  // Losing the program must not look like good news, or empty the page.
+  await page.waitForSelector("#table tbody tr");
+  await server.stop();
+  await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
+  await page.waitForFunction(() => document.getElementById("offline").textContent !== "");
+  assert.match(await page.innerText("#offline"), /stopped responding/);
+  assert.equal(await page.isVisible("#content"), true);
+  await page.context().close();
+  checks += 1;
+}
+
+async function empty(browser) {
+  const server = await start();
+  const page = await open(browser, server, 375, "light");
+  await page.waitForSelector("#empty:visible");
+  assert.equal(await page.isVisible("#content"), false);
+  assert.deepEqual(await page.evaluate(measure), { faint: [], small: [], wide: false });
+  assert.deepEqual(page.problems, []);
+  await page.context().close();
+  await server.stop();
+  checks += 1;
+}
+
+assert(engines.length > 0, "name at least one engine");
+for (const engine of engines) {
+  const browser = await playwright[engine].launch();
+  console.log(engine, browser.version());
+  for (const [width, scheme] of [[320, "light"], [375, "dark"], [1280, "light"]]) await sample(browser, width, scheme);
+  await empty(browser);
+  await browser.close();
+}
+console.log(`${checks} page checks passed`);

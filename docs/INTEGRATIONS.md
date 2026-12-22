@@ -1,6 +1,6 @@
 # Integrations
 
-Internal document revision: rev.1. Last edited: 2026-12-22T11:42:32Z.
+Internal document revision: rev.2. Last edited: 2026-12-22T12:37:21Z.
 
 | System | Status |
 | --- | --- |
@@ -13,4 +13,4 @@ Internal document revision: rev.1. Last edited: 2026-12-22T11:42:32Z.
 | GitHub | Development. Public repository list only, no sign-in. Keeps name, link, last push, open item count, main language and archived state |
 | Assurance Lens | Development. Reads one local file |
 
-There are no third-party Go or JavaScript packages.
+Overview itself contains no third-party Go or JavaScript packages. Its browser tests use Playwright (`playwright-core` 1.64.1, Apache-2.0), locked by checksum.

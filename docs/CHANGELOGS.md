@@ -1,6 +1,6 @@
 # Changelogs
 
-Internal document revision: rev.3. Last edited: 2026-12-22T12:18:31Z.
+Internal document revision: rev.4. Last edited: 2026-12-22T12:37:21Z.
 
 No version has been released.
 
@@ -8,6 +8,7 @@ No version has been released.
 
 ### 2026-12-22
 
+- CI now opens the dashboard in Chromium, Firefox and WebKit on every change.
 - Added a list of recent changes, and saved history with `--data FOLDER`.
 - A restart no longer reads GitHub again before the normal 15 minutes have passed, if saved history is used.
 - Ran the GitHub source against GitHub for the first time. It read 69 public repositories in full.

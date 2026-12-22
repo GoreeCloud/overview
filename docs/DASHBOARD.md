@@ -1,6 +1,6 @@
 # Dashboard
 
-Internal document revision: rev.2. Last edited: 2026-12-22T12:18:31Z.
+Internal document revision: rev.3. Last edited: 2026-12-22T12:37:21Z.
 
 `gc-overview serve` starts a read-only dashboard for this computer. It is development software: not released, not deployed, and without sign-in.
 
@@ -64,6 +64,20 @@ Without `--data`, everything is forgotten when Overview stops. With it:
 ## Add a connector
 
 Implement `observation.Connector`: `Describe` returns the declaration and `Collect` reads the source. `Collect` must not change anything at the source. Return `ErrDenied` when access is refused, because that removes earlier data. Add tests for refused data, access failures and interrupted reads.
+
+## Check the page in a browser
+
+You need Node.js 20 or later. The first two commands download a test tool and the browser.
+
+```
+cd tests/browser
+npm ci --ignore-scripts
+node node_modules/playwright-core/cli.js install chromium
+go build -o gc-overview ../../cmd/gc-overview
+node check.mjs ./gc-overview chromium
+```
+
+CI also runs it with `firefox` and `webkit`. The tool is only used for testing and is not part of Overview.
 
 ## Security limits
 
