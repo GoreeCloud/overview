@@ -6,7 +6,7 @@ import { once } from "node:events";
 
 const [program, ...engines] = process.argv.slice(2);
 const playwright = await import(process.env.PLAYWRIGHT_MODULE || "playwright-core");
-let port = 18790, checks = 0;
+let port = 18790, checks = 0, failures = 0;
 const running = new Set();
 // A failed check must not leave a program behind, which would stall CI.
 process.on("exit", () => running.forEach((child) => child.kill()));
@@ -22,14 +22,22 @@ async function start(...options) {
 async function open(browser, server, width, colorScheme) {
   const context = await browser.newContext({ viewport: { width, height: 800 } });
   const page = await context.newPage();
-  // Firefox ignored a dark theme that was set on the context instead.
   await page.emulateMedia({ colorScheme });
   page.problems = [];
   page.on("pageerror", (e) => page.problems.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") page.problems.push(m.text()); });
   page.on("request", (r) => { if (!r.url().startsWith(server.url)) page.problems.push("outside request: " + r.url()); });
   await page.goto(server.url);
+  await restoreDevice(page, colorScheme);
   return page;
+}
+
+// The test tool's Firefox forgets the emulated device theme when a page loads.
+// Switching away and back sets it again. Other engines are tested as they load.
+async function restoreDevice(page, colorScheme) {
+  if (page.context().browser().browserType().name() !== "firefox") return;
+  await page.emulateMedia({ colorScheme: colorScheme === "dark" ? "light" : "dark" });
+  await page.emulateMedia({ colorScheme });
 }
 
 // Runs in the page. Returns text that is hard to read and controls that are hard to touch.
@@ -112,9 +120,14 @@ async function sample(browser, width, scheme) {
   // The keyboard alone: skip link first, then sorting without losing the place.
   await page.evaluate(() => { document.activeElement.blur(); getSelection().removeAllRanges(); });
   await page.reload();
+  await restoreDevice(page, scheme);
+  await themeIs(scheme);
   await page.waitForSelector("#table tbody tr");
-  await page.locator("body").press(browser.browserType().name() === "webkit" ? "Alt+Tab" : "Tab"); // Safari's own shortcut for links.
-  assert.equal(await page.evaluate(() => document.activeElement.className), "skip");
+  const first = () => page.evaluate(() => document.activeElement.className);
+  await page.keyboard.press("Tab");
+  // Safari's default is to reach links with Option and Tab.
+  if (browser.browserType().name() === "webkit" && await first() !== "skip") await page.keyboard.press("Alt+Tab");
+  assert.equal(await first(), "skip", "the skip link comes first");
   const column = page.locator('[data-column="open-items"]');
   await column.focus();
   await column.press("Enter");
@@ -160,8 +173,16 @@ assert(engines.length > 0, "name at least one engine");
 for (const engine of engines) {
   const browser = await playwright[engine].launch();
   console.log(engine, browser.version());
-  for (const [width, scheme] of [[320, "light"], [375, "dark"], [1280, "light"]]) await sample(browser, width, scheme);
-  await empty(browser);
+  const runs = [[320, "light"], [375, "dark"], [1280, "light"]].map(([width, scheme]) => [`${width} ${scheme}`, () => sample(browser, width, scheme)]);
+  for (const [name, run] of [...runs, ["no sources", () => empty(browser)]]) {
+    try {
+      await run();
+    } catch (error) {
+      failures += 1;
+      console.error(`FAILED ${engine}, ${name}:`, error);
+    }
+  }
   await browser.close();
 }
-console.log(`${checks} page checks passed`);
+console.log(`${checks} page checks passed, ${failures} failed`);
+process.exit(failures ? 1 : 0);
