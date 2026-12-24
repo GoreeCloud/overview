@@ -1,3 +1,5 @@
 /gc-overview
 /tests/browser/gc-overview
 node_modules/
+/overview
+/.codi/

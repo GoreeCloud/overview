@@ -1,0 +1,180 @@
+// Shows the reports that GoreeCloud Server Tools writes into a private folder. It only reads those files. It has no connection to a
+// server, to Docker or to any service, so it can't control them.
+use service.observation
+use service.read
+use std.files
+use std.json
+use std.time
+
+const MOST_FILE = 262144
+const MOST_HOSTS = 100
+// Server Tools reports memory and disk every 15 minutes, and containers and services every hour. These are its own limits.
+const MOST_AGE = 1800000000000
+const MOST_DETAIL_AGE = 7200000000000
+// The first warning levels of its rules for disks and memory.
+const DISK_WARNING = 80
+const MEMORY_WARNING = 85
+
+pub fn source(folder: Text) -> observation.Source uses fs.read, clock {
+    let metric = fn(name: Text, label: Text, kind: Text, moves: Bool) -> observation.Metric = observation.Metric { name: name, label: label, kind: kind, moves: moves }
+    let about = observation.About {
+        id: "servers", name: "Server Tools", subject: "", link_host: "",
+        scope: "Report files on this computer: memory, disk, and numbers of containers and services. No container names, logs or control.",
+        kinds: [observation.Kind {
+            name: "server", label: "Servers", metrics: [
+                metric("disk-used", "Disk used", "percent", true), metric("memory-used", "Memory used", "percent", true),
+                metric("containers-running", "Containers running", "count", false), metric("containers-stopped", "Containers stopped", "count", false),
+                metric("services-failed", "Services failed", "count", false), metric("last-report", "Last report", "time", true)
+            ]
+        }],
+        every: 2 * time.MINUTE, stale_after: 10 * time.MINUTE, limit: 10 * time.SECOND
+    }
+    return observation.Source { about: about, read: fn(attempt) -> observation.Outcome! = collect(folder) }
+}
+
+struct Resources { at: time.Time, matched: Bool, available: Int, total: Int, disk: Int }
+struct Details { at: time.Time, state: Text, installed: Bool, runtime: Text, containers: List[observation.Named], failed: Option[Int] }
+// The newest usable report of each server.
+struct Reports { now: time.Time, known: Set[Text], resources: Map[Text, Resources], details: Map[Text, Details] }
+
+const REFUSED = "this is not a report that Overview knows"
+fn past(t: time.Time, now: time.Time) -> Bool = t.ns != observation.NEVER and t.ns <= now.ns + observation.CLOCK_SKEW
+fn number(j: json.Json, name: Text) -> Int! = (try read.int(j, name)).otherwise(0)
+
+fn Reports.add_resources(var all: Reports, j: json.Json) -> ! {
+    let slot = try read.words(j, "slot")
+    let at = try read.moment(j, "observed_at")
+    let r = Resources { at: at, matched: (try read.words(j, "capacity_crosscheck")) == "matched", available: try (try read.int(j, "memory_available_bytes")).or_fail(REFUSED), total: try (try read.int(j, "memory_total_bytes")).or_fail(REFUSED), disk: try (try read.int(j, "root_use_percent")).or_fail(REFUSED) }
+    if (try number(j, "schema_version")) != 1 or (try read.words(j, "scope")) != "local_root_and_memory" or not observation.is_slug(slot) or not past(at, all.now) { fail REFUSED }
+    if r.total <= 0 or r.total >= 1 << 55 or r.available < 0 or r.available > r.total or r.disk < 0 or r.disk > 100 { fail REFUSED }
+    let new = all.known.add(slot)
+    match all.resources.get(slot) { Some(old) => { if at.ns > old.at.ns { all.resources.set(slot, r) } }, None => all.resources.set(slot, r) }
+}
+fn Reports.add_details(var all: Reports, j: json.Json) -> ! {
+    let slot = try read.words(j, "slot")
+    let at = try read.moment(j, "observed_at")
+    let sections = try read.object(j, "sections")
+    let docker = try read.object(sections, "docker")
+    let data = try read.object(docker, "data")
+    var containers: List[observation.Named] = []
+    match try read.object(data, "containers") {
+        Object(fields) => {
+            for f in fields {
+                match f.value { Number(n) => { if n < 0 or n > 1 << 31 { fail REFUSED } else { containers.push(observation.Named { name: f.name, value: observation.Value.Count(n) }) } }, _ => fail REFUSED }
+            }
+        }
+        _ => {}
+    }
+    let failed = try read.int(try read.object(try read.object(sections, "system_services"), "data"), "failed")
+    let d = Details { at: at, state: try read.words(docker, "state"), installed: (try read.flag(data, "installed")).otherwise(false), runtime: try read.words(data, "local_runtime"), containers: containers, failed: failed }
+    if (try number(j, "schema")) != 1 or (try read.words(j, "kind")) != "extended-inventory-preview" or not observation.is_slug(slot) or not past(at, all.now) or failed.otherwise(0) < 0 { fail REFUSED }
+    if d.runtime == "observed" and not containers.any(fn(c) = c.name == "running") { fail REFUSED }
+    let new = all.known.add(slot)
+    match all.details.get(slot) { Some(old) => { if at.ns > old.at.ns { all.details.set(slot, d) } }, None => all.details.set(slot, d) }
+}
+// Every server has two reports of its own. The one that coordinates also has combined ones, which can name a server without having
+// heard from it.
+fn Reports.add_hosts(var all: Reports, j: json.Json, schema: Text, kind: Text, detailed: Bool) -> ! {
+    let hosts = try read.list(j, "hosts")
+    if (try number(j, schema)) != 1 or (try read.words(j, "kind")) != kind or hosts.len > MOST_HOSTS { fail REFUSED }
+    for h in hosts {
+        let slot = try read.words(h, "slot")
+        if not observation.is_slug(slot) { fail REFUSED }
+        let new = all.known.add(slot)
+        match h.get("observation").otherwise(json.Json.Null) {
+            Null => {}
+            Object(f) => {
+                let one = json.Json.Object(f)
+                if (try read.words(one, "slot")) != slot { fail REFUSED }
+                if detailed { try all.add_details(one) } else { try all.add_resources(one) }
+            }
+            _ => fail REFUSED
+        }
+    }
+}
+
+fn collect(folder: Text) -> observation.Outcome! uses fs.read, clock {
+    var all = Reports { now: time.now(), known: Set.new(), resources: Map.new(), details: Map.new() }
+    var found = false
+    for name in ["current.json", "extended-current.json", "fleet-current.json", "extended-fleet-current.json"] {
+        let path = "{folder}/{name}"
+        if not try files.exists(path) { continue }
+        // Only a private, regular file, as Server Tools writes it.
+        let info = try files.info(path)
+        if info.kind != files.Kind.File or info.mode & 63 != 0 or info.size > MOST_FILE { return observation.Outcome.Invalid }
+        // Server Tools may have replaced the file since then, so what was really opened counts.
+        let file = try files.read(path, MOST_FILE)
+        if file.info.mode & 63 != 0 { return observation.Outcome.Invalid }
+        let j = json.parse(file.data) catch _ { return observation.Outcome.Invalid }
+        add(var all, name, j) catch _ { return observation.Outcome.Invalid }
+        found = true
+    }
+    if not found { return observation.Outcome.Unavailable }
+    var entities: List[observation.Entity] = []
+    var missing: List[Text] = []
+    for name in all.known.items().sorted() {
+        entities.push(all.server(name))
+        if all.recent(name) == Option.None { missing.push(name) }
+    }
+    var partial = ""
+    if missing.len > 0 {
+        let some = if missing.len > 3 { "{missing[0]}, {missing[1]}, {missing[2]} and {missing.len - 3} more" } else { missing.join(", ") }
+        partial = "No recent container and service numbers for {some}."
+    }
+    return observation.Outcome.Read(observation.Batch { entities: entities, partial: partial })
+}
+fn add(var all: Reports, name: Text, j: json.Json) -> ! {
+    match name {
+        "current.json" => try all.add_resources(j)
+        "extended-current.json" => try all.add_details(j)
+        "fleet-current.json" => try all.add_hosts(j, "schema_version", "private-fleet-inventory", false)
+        _ => try all.add_hosts(j, "schema", "extended-fleet-preview", true)
+    }
+}
+// The numbers of containers and services, if they are not too old.
+fn Reports.recent(all: Reports, name: Text) -> Option[Details] = match all.details.get(name) { Some(d) => if all.now.ns - d.at.ns > MOST_DETAIL_AGE { Option.None } else { Option.Some(d) }, None => Option.None }
+
+fn Reports.server(all: Reports, name: Text) -> observation.Entity {
+    var e = observation.Entity { id: name, kind: "server", name: name, link: "", status: "unknown", reason: "No usable report", seen: observation.never(), values: [] }
+    let r = match all.resources.get(name) { Some(r) => r, None => return e }
+    e.seen = r.at
+    e = observation.with(e, "last-report", observation.Value.Moment(r.at))
+    if all.now.ns - r.at.ns > MOST_AGE {
+        // Old numbers would look like current ones, so only the time is shown.
+        e.reason = "No report in the last 30 minutes"
+        return e
+    }
+    let memory = (r.total - r.available) * 100 / r.total
+    e = observation.with(e, "disk-used", observation.Value.Percent(r.disk))
+    e = observation.with(e, "memory-used", observation.Value.Percent(memory))
+    var problems: List[Text] = []
+    var gaps: List[Text] = []
+    if r.disk >= DISK_WARNING { problems.push("Disk is nearly full") }
+    if memory > MEMORY_WARNING { problems.push("Memory is nearly full") }
+    if not r.matched { gaps.push("Disk and memory were not confirmed by a second tool") }
+    match all.recent(name) {
+        None => gaps.push("Container and service numbers are missing")
+        Some(d) => {
+            match d.failed {
+                None => gaps.push("Services were not checked")
+                Some(n) => {
+                    e = observation.with(e, "services-failed", observation.Value.Count(n))
+                    if n > 0 { problems.push("A service has failed") }
+                }
+            }
+            if d.runtime == "observed" {
+                e = observation.with(e, "containers-running", observation.Value.Count(d.count(["running"])))
+                e = observation.with(e, "containers-stopped", observation.Value.Count(d.count(["created", "exited", "paused", "dead", "removing", "restarting"])))
+                if d.count(["restarting", "dead"]) > 0 { problems.push("A container is restarting or dead") }
+            } else {
+                // Without Docker on a server, there is nothing to count.
+                if d.state != "observed" { gaps.push("Containers were not checked") } else { if d.installed { problems.push("Docker is installed but not answering") } }
+            }
+        }
+    }
+    // Without a known problem, but with too little checked, it can't be called healthy.
+    e.status = if problems.len > 0 { "attention" } else { if gaps.len > 0 { "unknown" } else { "ok" } }
+    e.reason = (if problems.len > 0 { problems } else { gaps }).join(". ")
+    return e
+}
+fn Details.count(d: Details, states: List[Text]) -> Int = d.containers.fold(0, fn(sum, c) = if states.contains(c.name) { match c.value { Count(n) => sum + n, _ => sum } } else { sum })

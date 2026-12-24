@@ -4,9 +4,9 @@
 
 | Document control | Value |
 | --- | --- |
-| Internal document revision | rev.2 |
+| Internal document revision | rev.3 |
 | External document version | 1.1.0 |
-| Last edited | 2026-12-22T11:42:32Z |
+| Last edited | 2026-12-24T05:09:07Z |
 | Status | In development; nothing released or deployed |
 
 GoreeCloud Overview is a planned private-first, self-hosted, read-only ecosystem observability and intelligence dashboard. It is intended to unify authorized infrastructure health, network and DNS statistics, software development activity, deployment metadata, project progress and notification summaries in a single workspace.
@@ -21,7 +21,7 @@ You need Go 1.24 or later.
 go run ./cmd/gc-overview serve --sample
 ```
 
-Open http://localhost:8790 to see invented data. See [Dashboard](docs/DASHBOARD.md) for real sources and current limits, and the [roadmap](docs/ROADMAP.md) for what comes next.
+Open http://localhost:8790 to see invented data. The same service also exists in Codi, see [The version in Codi](docs/CODI.md). See [Dashboard](docs/DASHBOARD.md) for real sources and current limits, and the [roadmap](docs/ROADMAP.md) for what comes next.
 
 ## Development direction
 

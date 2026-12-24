@@ -1,0 +1,171 @@
+// Tests for the Codi version that need a server or a source that misbehaves. `tests/codi/compare.py` does the rest.
+use service.collect
+use service.github
+use service.history
+use service.observation
+use std.http
+use std.json
+use std.net
+use std.tasks
+use std.time
+
+// Asks a stand-in for GitHub, which gives these answers one after another.
+fn asked(owner: Text, answers: List[http.Response]) -> observation.Outcome! uses net, clock {
+    var how = http.on(0)
+    how.names = ["*"]
+    return tasks.share(0, fn(count) = net.listen(how.place, fn(l) -> observation.Outcome! {
+        let source = try github.source(owner, "http://127.0.0.1:{l.port}")
+        try source.about.check()
+        let both = try tasks.both(fn() -> observation.Outcome! = source.read(1), fn() -> Bool! {
+            for i in 0..answers.len {
+                try l.accept(fn(c) -> ! {
+                    let line = (try c.read_line(1000)).otherwise("")
+                    if line != "GET /users/{owner}/repos?page={i + 1}&per_page=100&sort=full_name&type=owner HTTP/1.1" { fail "asked in an odd way: {line}" }
+                    while (try c.read_line(1000)).otherwise("") != "" {}
+                    let a = answers[i]
+                    var out = "HTTP/1.1 {a.status} X\r\nContent-Length: {a.body.len}\r\n"
+                    for h in a.headers { out += "{h.name}: {h.value}\r\n" }
+                    try c.send(out + "\r\n" + a.body)
+                })
+                let n = try count.change(fn(n) = n + 1)
+            }
+            return true
+        })
+        return both.first
+    }))
+}
+fn says(status: Int, headers: List[Text]) -> http.Response {
+    var r = http.reply(status, "application/json", "[]")
+    for h in headers { r = r.with_header(h.split(": ")[0], h.split(": ")[1]) }
+    return r
+}
+fn rows(from: Int, to: Int) -> http.Response {
+    var l: List[Text] = []
+    for i in from..to { l.push(row(i, "")) }
+    return http.reply(200, "application/json", "[" + l.join(",") + "]")
+}
+fn row(id: Int, more: Text) -> Text = "\{\"id\":{id},\"name\":\"r-{id}\",\"private\":false,\"archived\":{id % 2 == 0},\"open_issues_count\":{id},\"language\":{if id == 1 { "null" } else { "\"Go\"" }},\"pushed_at\":\"2026-12-01T10:00:00Z\",\"description\":\"never kept\"{more}\}"
+fn count_of(o: observation.Outcome) -> Int = match o { Read(b) => b.entities.len, _ => -1 }
+
+test "GitHub: a list on several pages" uses net, clock {
+    match try asked("Example", [rows(1, 101), rows(100, 131)]) {
+        Read(b) => {
+            // Number 100 moved to the next page while the list was read.
+            expect b.entities.len == 130 and b.partial == ""
+            let e = b.entities[1]
+            expect e.id == "repository/2" and e.link == "https://github.com/Example/r-2" and e.value("archived") == Option.Some(observation.Value.Flag(true)) and e.value("open-items") == Option.Some(observation.Value.Count(2))
+            expect b.entities[0].value("language") == Option.None and not json.write(e.to_json(), 0).contains("never kept")
+        }
+        _ => fail "it was not read"
+    }
+}
+test "GitHub: no more than ten pages" uses net, clock {
+    var pages: List[http.Response] = []
+    for i in 0..10 { pages.push(rows(i * 100 + 1, i * 100 + 101)) }
+    match try asked("Example", pages) { Read(b) => expect b.entities.len == 1000 and b.partial == "Only the first 1000 repositories were read.", _ => fail "it was not read" }
+}
+test "GitHub: refusals and limits" uses net, clock {
+    for status in [401, 403, 404, 410] { expect (try asked("Example", [says(status, [])])) == observation.Outcome.Denied }
+    for status in [500, 502, 301, 204] { expect (try asked("Example", [says(status, ["Location: https://example.com/"])])) == observation.Outcome.Unavailable }
+    let now = time.now().ns / time.SECOND
+    let waits = fn(status: Int, headers: List[Text]) -> Int! {
+        match try asked("Example", [says(status, headers)]) { Limited(at) => return at.ns / time.SECOND - now, _ => fail "this is no limit" }
+    }
+    let near = fn(got: Int, want: Int) -> Bool = got >= want - 1 and got <= want + 3
+    expect near(try waits(429, []), 60) and near(try waits(429, ["Retry-After: 30"]), 30) and near(try waits(503, ["Retry-After: 30"]), 30)
+    expect near(try waits(403, ["X-RateLimit-Remaining: 0", "X-RateLimit-Reset: {now + 600}"]), 600)
+    // Odd numbers don't silence the source for days.
+    expect near(try waits(429, ["Retry-After: 999999999"]), 7200) and near(try waits(429, ["X-RateLimit-Reset: 9999999999999999"]), 7200) and near(try waits(429, ["Retry-After: soon"]), 60)
+}
+test "GitHub: answers that are not accepted" uses net, clock {
+    let one = fn(body: Text) -> observation.Outcome! = asked("Example", [http.reply(200, "application/json", body)])
+    for body in ["", "null", "\{}", "[1]", "[\{}]", "[{row(1, "")}", "[{row(0, "")}]", "[{swapped(row(1, ""), "false,\"arch", "true,\"arch")}]", "[{swapped(row(1, ""), "\"private\":false,", "")}]", "[{swapped(row(1, ""), "r-1", "../x")}]", "[{swapped(row(1, ""), "2026-12", "2026-13")}]"] {
+        expect (try one(body)) == observation.Outcome.Invalid
+    }
+    expect count_of(try one("[]")) == 0 and count_of(try one("[{row(1, "")}]")) == 1
+    for owner in ["", "-a", "a-", "../x", "a/b", "a b", "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"] {
+        let made = github.source(owner, github.ADDRESS) catch _ { continue }
+        fail "`{owner}` was taken for an account"
+    }
+}
+fn swapped(t: Text, old: Text, new: Text) -> Text = t.split(old).join(new)
+
+fn about(id: Text) -> observation.About = observation.About { id: id, name: id, scope: "Test only.", subject: "", link_host: "", kinds: [observation.Kind { name: "thing", label: "Things", metrics: [] }], every: time.SECOND, stale_after: time.SECOND, limit: 50 * 1000000 }
+fn thing(id: Text) -> observation.Entity uses clock = observation.Entity { id: id, kind: "thing", name: id, link: "", status: "", reason: "", seen: time.now(), values: [] }
+fn state(h: collect.Hub, i: Int) -> Text! uses clock {
+    match (try h.view(false)).get("sources").otherwise(json.Json.Null) {
+        List(l) => return "{json.write(l[i].get("state").otherwise(json.Json.Null), 0)} {json.write(l[i].get("detail").otherwise(json.Json.Null), 0)} {json.write(l[i].get("entities").otherwise(json.Json.Null), 0).split("\"id\"").len - 1}"
+        _ => fail "there are no sources"
+    }
+}
+test "every state" uses clock, fs {
+    let read = fn(attempt: Int) -> observation.Outcome! = match attempt {
+        1 => fail "can't reach https://user:hunter2@internal.example"
+        2 => observation.Outcome.Read(observation.Batch { entities: [thing("a")], partial: "" })
+        3 => observation.Outcome.Read(observation.Batch { entities: [thing("a")], partial: "One host missing." })
+        4 => observation.Outcome.Limited(time.now().plus(time.HOUR))
+        5 => { var e = thing("b"); e.kind = "undeclared"; observation.Outcome.Read(observation.Batch { entities: [e], partial: "" }) }
+        _ => observation.Outcome.Denied
+    }
+    try collect.prepare([observation.Source { about: about("one"), read: read }], Option.None, fn(h) -> ! {
+        expect (try state(h, 0)) == "\"waiting\" null 0"
+        let wants = [
+            "\"unavailable\" \"The source did not respond as expected.\" 0", "\"current\" null 1", "\"partial\" \"One host missing.\" 1",
+            "\"delayed\" \"The source's request limit was reached.\" 1", "\"delayed\" \"The source sent data that Overview did not accept.\" 1"
+        ]
+        for i in 0..wants.len {
+            let wait = try h.attempt(0, i + 1)
+            expect (try state(h, 0)) == wants[i]
+            // A limit is respected, and otherwise the next try comes soon.
+            expect if i == 3 { wait >= time.HOUR - time.SECOND and wait < time.HOUR * 11 / 10 + time.SECOND } else { wait >= time.SECOND and wait < 5 * time.SECOND }
+        }
+        // It goes stale without another attempt.
+        try tasks.sleep(1100)
+        expect (try state(h, 0)) == "\"stale\" \"The source sent data that Overview did not accept.\" 1"
+        let last = try h.attempt(0, 6)
+        expect (try state(h, 0)) == "\"denied\" \"Access was refused, so nothing from this source is kept.\" 0"
+    })
+}
+test "one source can't affect another" uses clock, fs {
+    let good = fn(attempt: Int) -> observation.Outcome! = observation.Outcome.Read(observation.Batch { entities: [thing("a")], partial: "" })
+    let sources = [
+        observation.Source { about: about("crash"), read: fn(attempt) -> observation.Outcome! = if 1 / (attempt - attempt) == 0 { observation.Outcome.Denied } else { observation.Outcome.Denied } },
+        observation.Source {
+            about: about("stuck"), read: fn(attempt) -> observation.Outcome! {
+                try tasks.sleep(60000)
+                return observation.Outcome.Denied
+            }
+        },
+        observation.Source { about: about("good"), read: good }
+    ]
+    try collect.prepare(sources, Option.None, fn(h) -> ! {
+        let start = time.now()
+        tasks.within(400, fn() = h.run()) catch why { expect why == "this took longer than 400 ms" }
+        expect time.now().ns - start.ns < time.SECOND
+        expect (try state(h, 0)).starts_with("\"unavailable\"") and (try state(h, 1)).starts_with("\"unavailable\"") and (try state(h, 2)) == "\"current\" null 1"
+    })
+}
+test "waiting longer after each failure" {
+    expect collect.backoff(time.MINUTE, 1) == time.MINUTE and collect.backoff(time.MINUTE, 2) == 2 * time.MINUTE and collect.backoff(time.MINUTE, 3) == 4 * time.MINUTE
+    expect collect.backoff(time.MINUTE, 1000) == time.HOUR and collect.backoff(2 * time.HOUR, 5) == 2 * time.HOUR
+}
+test "sources that are not declared well are refused" uses clock, fs.read {
+    let made = fn(d: observation.About) -> observation.Source = observation.Source { about: d, read: fn(attempt) -> observation.Outcome! = observation.Outcome.Denied }
+    let tried = fn(l: List[observation.Source]) -> Text {
+        collect.prepare(l, Option.None, fn(h) -> ! {}) catch why { return why }
+        return "fine"
+    }
+    expect tried([]) == "fine" and tried([made(about("one")), made(about("two"))]) == "fine"
+    expect tried([made(about("one")), made(about("one"))]) == "source \"one\" is listed twice" and tried([made(about("Not Valid"))]) == "source \"Not Valid\": invalid id"
+}
+test "text that people can read" {
+    for t in ["a", "GoreeCloud", "naïve café", "日本語", "a b", "👍"] { expect observation.is_plain(t) }
+    var bad = ["", "a\nb", "a\0", "\t", repeated("x", 201)]
+    for bytes in [[255], [97, 128], [192, 175], [237, 160, 128], [244, 144, 128, 128], [240, 128, 128, 128], [226, 128], [226, 128, 174], [239, 187, 191], [194, 173], [194, 133], [216, 156], [243, 160, 129, 129]] { bad.push(Text.from_bytes(bytes) catch _ { "" }) }
+    for t in bad { expect not observation.is_plain(t) }
+}
+fn repeated(t: Text, times: Int) -> Text {
+    var out = ""
+    for i in 0..times { out += t }
+    return out
+}

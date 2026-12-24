@@ -49,3 +49,37 @@ jobs:
         working-directory: tests/browser
       - run: node check.mjs ../../gc-overview chromium firefox webkit
         working-directory: tests/browser
+  # The Codi version is built by one exact revision of the Codi compiler, and has to do the same as the Go version.
+  codi:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      GOTOOLCHAIN: local
+      GOPROXY: 'off'
+      GOSUMDB: 'off'
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: GoreeCloud/codi
+          ref: 40ddb746862640bc485a6546a5934c4a6f00f333 # 0.0.20
+          path: .codi
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - run: cargo build --release --locked
+        working-directory: .codi
+      - run: .codi/target/release/codi format --check overview.codi overview_test.codi service/*.codi
+      - run: .codi/target/release/codi test overview_test.codi
+      - run: .codi/target/release/codi build overview.codi -o overview && go build -o gc-overview ./cmd/gc-overview
+      - run: python3 tests/codi/compare.py ./gc-overview ./overview 200
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: tests/browser
+      - run: node node_modules/playwright-core/cli.js install --with-deps chromium firefox webkit
+        working-directory: tests/browser
+      - run: node check.mjs ../../overview chromium firefox webkit
+        working-directory: tests/browser

@@ -1,0 +1,85 @@
+// Shows one reviewed Assurance Lens file, checked against a hash that was kept apart from it.
+use service.observation
+use std.files
+use std.hash
+use std.json
+use std.time
+
+const MOST_INPUT = 16384
+
+pub fn source(path: Text, pin: Text) -> observation.Source uses fs.read, clock {
+    let metric = fn(name: Text, label: Text) -> observation.Metric = observation.Metric { name: name, label: label, kind: "text", moves: false }
+    let about = observation.About {
+        id: "assurance", name: "Assurance Lens", scope: "One reviewed file on this computer. Its stages are reported by the reviewer, not verified here.", subject: "", link_host: "",
+        kinds: [observation.Kind { name: "capability", label: "Capabilities", metrics: [metric("owner", "Owner"), metric("stage", "Reported stage")] }],
+        every: time.MINUTE, stale_after: 5 * time.MINUTE, limit: 5 * time.SECOND
+    }
+    return observation.Source {
+        about: about, read: fn(attempt) -> observation.Outcome! {
+            if (try files.target_info(path)).kind != files.Kind.File { return observation.Outcome.Invalid }
+            let raw = (files.read_target(path, MOST_INPUT) catch why { return if why.ends_with("larger than the limit") { observation.Outcome.Invalid } else { observation.Outcome.Unavailable } }).data
+            return observation.Outcome.Read(observation.Batch { entities: project(raw, pin, time.now()) catch _ { return observation.Outcome.Invalid }, partial: "" })
+        }
+    }
+}
+
+struct Capability { id: Text, name: Text, owner: Text }
+fn catalog() -> List[Capability] {
+    let c = fn(id: Text, name: Text, owner: Text) -> Capability = Capability { id: id, name: name, owner: owner }
+    return [
+        c("continuity-witness", "Continuity Witness", "SafeExec"), c("recovery-passport", "Recovery Passport", "Rewind"), c("trust-continuity", "Trust Continuity", "Passwordless"),
+        c("privacy-decision-receipt", "Privacy Decision Receipt", "GoreeShield"), c("family-continuity", "Family Continuity", "Open Sync Cloud"), c("offline-assurance", "Offline Assurance", "Headless"),
+        c("build-concordance", "Build Concordance", "Server Tools")
+    ]
+}
+fn stage_name(stage: Text) -> Text! = match stage {
+    "proposed" => "Proposed", "local-tested" => "Tested locally", "hosted-tested-draft" => "Draft, tested in CI", "merged-source" => "Merged", "blocked" => "Blocked"
+    _ => fail REFUSED
+}
+const REFUSED = "assurance observation refused"
+// The values of an object that has exactly these fields, none of them null.
+fn exactly(j: json.Json, names: List[Text]) -> List[json.Json]! {
+    match j { Object(fields) => { if fields.len != names.len { fail REFUSED } }, _ => fail REFUSED }
+    var out: List[json.Json] = []
+    for n in names {
+        let v = try j.get(n).or_fail(REFUSED)
+        if v == json.Json.Null { fail REFUSED }
+        out.push(v)
+    }
+    return out
+}
+fn words(j: json.Json) -> Text! { match j { Text(t) => return t, _ => fail REFUSED } }
+fn is_hash(t: Text) -> Bool {
+    for i in 0..t.len { if not ((t.byte(i) >= 48 and t.byte(i) <= 57) or (t.byte(i) >= 97 and t.byte(i) <= 102)) { return false } }
+    return t.len == 64
+}
+// A whole second, written in one way only.
+fn instant(t: Text) -> time.Time! {
+    let at = try time.parse(t)
+    if at.text() != t or t.len != 20 or t < "2000" { fail REFUSED }
+    return at
+}
+fn project(raw: Text, pin: Text, now: time.Time) -> List[observation.Entity]! {
+    if raw.len == 0 or not is_hash(pin) or hash.sha256(raw) != pin { fail REFUSED }
+    let whole = try exactly(try json.parse(raw), ["schema", "observations"])
+    match whole[0] { Number(n) => { if n != 1 { fail REFUSED } }, _ => fail REFUSED }
+    let rows = match whole[1] { List(l) => l, _ => fail REFUSED }
+    let all = catalog()
+    if rows.len > all.len { fail REFUSED }
+    var seen: Map[Text, observation.Entity] = Map.new()
+    for row in rows {
+        let r = try exactly(row, ["capability", "reported_stage", "observed_at", "evidence_sha256"])
+        let id = try words(r[0])
+        let c = try all.find(fn(c) = c.id == id).or_fail(REFUSED)
+        let stage = try words(r[1])
+        let shown = try stage_name(stage)
+        // Times here are whole seconds, and so is the moment of looking.
+        let at = try instant(try words(r[2]))
+        let age = now.ns / time.SECOND * time.SECOND - at.ns
+        if seen.has(id) or age < 0 or not is_hash(try words(r[3])) { fail REFUSED }
+        let reason = if stage == "blocked" { "Reported as blocked" } else { if age > time.DAY { "Last reviewed more than 24 hours ago" } else { "" } }
+        let e = observation.Entity { id: id, kind: "capability", name: c.name, link: "", status: if reason == "" { "" } else { "attention" }, reason: reason, seen: at, values: [] }
+        seen.set(id, observation.with(observation.with(e, "owner", observation.Value.Text(c.owner)), "stage", observation.Value.Text(shown)))
+    }
+    return all.map(fn(c) = seen.get(c.id).otherwise(observation.with(observation.Entity { id: c.id, kind: "capability", name: c.name, link: "", status: "unknown", reason: "Not in the reviewed file", seen: observation.never(), values: [] }, "owner", observation.Value.Text(c.owner))))
+}

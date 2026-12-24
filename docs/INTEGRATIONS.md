@@ -1,6 +1,6 @@
 # Integrations
 
-Internal document revision: rev.4. Last edited: 2026-12-22T18:12:43Z.
+Internal document revision: rev.5. Last edited: 2026-12-24T05:09:07Z.
 
 | System | Status |
 | --- | --- |
@@ -13,7 +13,7 @@ Internal document revision: rev.4. Last edited: 2026-12-22T18:12:43Z.
 | GitHub | Development. Public repository list only, no sign-in. Keeps name, link, last push, open item count, main language and archived state |
 | Server Tools | Development. Reads its private report files, checked against version `9080e94`. Uses its warning levels |
 | Headless | Not used. It only opens its own built-in page, so it cannot test this one yet. Playwright covers the gap |
-| Codi | Not used. It has no networking or threads yet |
+| Codi | Development. The service also exists in Codi, built with version 0.0.20. It runs nowhere yet |
 | Assurance Lens | Development. Reads one local file |
 
 Overview itself contains no third-party Go or JavaScript packages. Its browser tests use Playwright (`playwright-core` 1.64.1, Apache-2.0), locked by checksum.
