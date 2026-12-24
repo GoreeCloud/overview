@@ -1,10 +1,14 @@
 # Changelogs
 
-Internal document revision: rev.6. Last edited: 2026-12-24T05:09:07Z.
+Internal document revision: rev.7. Last edited: 2026-12-24T12:28:24Z.
 
 No version has been released.
 
 ## Unreleased
+
+### 2026-12-24
+
+- Added what is needed to run the Go and the Codi version side by side for 30 days: a comparison every hour, and locked-down services. See [Thirty days side by side](TRIAL.md).
 
 ### 2026-12-23
 

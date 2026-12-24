@@ -1,0 +1,35 @@
+[Unit]
+Description=Overview, side by side trial: the version in Go
+
+[Service]
+ExecStart=%h/.local/share/goreecloud/overview-trial/gc-overview serve --port 18801 --github GoreeCloud --servers @REPORTS@ --data %S/goreecloud/overview-trial/go/data
+Restart=always
+RestartSec=30
+# Only this service's own folder can be written. Of the home folder, it sees nothing but the program and the reports.
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/.local/share/goreecloud/overview-trial
+BindReadOnlyPaths=@REPORTS@
+StateDirectory=goreecloud/overview-trial/go
+StateDirectoryMode=0700
+UMask=0077
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=256M
+CPUQuota=25%
+TasksMax=300
+
+[Install]
+WantedBy=default.target

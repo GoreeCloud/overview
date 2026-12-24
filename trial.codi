@@ -1,0 +1,123 @@
+// Compares the two versions of Overview while they run side by side, and writes one line about it into a file. See docs/TRIAL.md.
+//
+//   trial compare PORT_GO PORT_CODI FILE    compares once; exits with 1 if something differs
+//   trial summary FILE                      says what the file holds
+use service.compare
+use service.read
+use std.files
+use std.http
+use std.json
+use std.tasks
+use std.time
+
+const USAGE = "usage: trial compare PORT_GO PORT_CODI FILE, or trial summary FILE"
+const MOST_VIEW = 33554432
+// Both read their sources at moments of their own, GitHub about every 15 minutes. So what differs now has to be the same a little
+// later. Only what stays different for this long counts.
+const PATIENCE = 2400000000000
+const PAUSE_MS = 20000
+const MOST_TOLD = 20
+
+fn view(port: Int) -> json.Json! uses net.connect, clock {
+    var q = http.ask("GET", "http://127.0.0.1:{port}/api/v1/overview")
+    q.most = MOST_VIEW
+    let a = try q.send()
+    if a.status != 200 { fail "the answer was {a.status}" }
+    return json.parse(a.body)
+}
+
+// ---- what they use ----
+
+// Memory and processor time, as the system counts them for each service. Null if it can't be told.
+fn used(name: Text) -> json.Json uses fs.read {
+    let own = (files.read("/proc/self/cgroup", 65536) catch _ { return json.Json.Null }).data
+    let line = own.split("\n")[0]
+    let end = line.split("/")
+    let folder = "/sys/fs/cgroup" + line.slice(line.find("/"), line.len - end[end.len - 1].len) + name
+    let number = fn(file: Text, word: Text) -> json.Json {
+        let raw = (files.read("{folder}/{file}", 65536) catch _ { return json.Json.Null }).data
+        for l in raw.split("\n") { if l.starts_with(word) { return json.Json.Number(l.slice(word.len, l.len).parse_int() catch _ { return json.Json.Null }) } }
+        return json.Json.Null
+    }
+    return json.Json.Object([json.field("memory", number("memory.current", "")), json.field("memory_peak", number("memory.peak", "")), json.field("cpu_us", number("cpu.stat", "usage_usec "))])
+}
+
+// ---- the two commands ----
+
+fn once(go: Int, codi: Int, file: Text) -> Bool! uses io, fs, net.connect, clock {
+    let start = time.now()
+    var found: List[Text] = []
+    var result = ""
+    var states: json.Json = json.Json.Null
+    while true {
+        result = "same"
+        found = both(go, codi) catch why {
+            result = "no answer"
+            [why]
+        }
+        if found.len == 0 or time.now().ns - start.ns > PATIENCE { break }
+        try tasks.sleep(PAUSE_MS)
+    }
+    if found.len > 0 and result == "same" { result = "different" }
+    var told: List[json.Json] = []
+    for f in found { if told.len < MOST_TOLD { told.push(json.Json.Text(f)) } }
+    let line = json.write(json.Json.Object([
+        json.field("at", json.Json.Text(start.text())), json.field("result", json.Json.Text(result)), json.field("seconds", json.Json.Number((time.now().ns - start.ns) / time.SECOND)),
+        json.field("differences", json.Json.List(told)), json.field("go", used("overview-trial-go.service")), json.field("codi", used("overview-trial-codi.service"))
+        ]), 0)
+    let before = if try files.exists(file) { (try files.read(file, MOST_VIEW)).data } else { "" }
+    try files.replace(file, before + line + "\n")
+    print(line)
+    return result == "same"
+}
+fn both(go: Int, codi: Int) -> List[Text]! uses net.connect, clock {
+    let a = view(go) catch why { fail "Go: {why}" }
+    let b = view(codi) catch why { fail "Codi: {why}" }
+    return compare.differences(a, b, time.now())
+}
+
+fn summary(file: Text) -> ! uses io, fs.read {
+    var results: Map[Text, Int] = Map.new()
+    var first = ""
+    var last = time.Time { ns: 0 }
+    var gap = 0
+    var slowest = 0
+    var peaks = [0, 0]
+    for l in (try files.read(file, MOST_VIEW)).data.split("\n") {
+        if l == "" { continue }
+        let j = try json.parse(l)
+        let at = try read.moment(j, "at")
+        if first == "" { first = at.text() } else { if at.ns - last.ns > gap { gap = at.ns - last.ns } }
+        last = at
+        let r = try read.words(j, "result")
+        results.set(r, results.get(r).otherwise(0) + 1)
+        let took = (try read.int(j, "seconds")).otherwise(0)
+        if r == "same" and took > slowest { slowest = took }
+        let names = ["go", "codi"]
+        for i in 0..2 {
+            let peak = (try read.int(try read.object(j, names[i]), "memory_peak")).otherwise(0)
+            if peak > peaks[i] { peaks[i] = peak }
+        }
+        if r != "same" { print("{at.text()} {r}: {json.write(j.get("differences").otherwise(json.Json.Null), 0)}") }
+    }
+    print("From {first} to {last.text()}: {results.get("same").otherwise(0)} times the same, {results.get("different").otherwise(0)} different, {results.get("no answer").otherwise(0)} without an answer.")
+    print("Longest time without a comparison: {gap / time.MINUTE} minutes. Longest wait until both had caught up: {slowest} seconds.")
+    print("Most memory: Go {peaks[0] / 1048576} MB, Codi {peaks[1] / 1048576} MB.")
+}
+
+fn main() -> Int uses io, env, fs, net.connect, clock {
+    let a = args()
+    let good = run(a) catch why {
+        print_error("trial: {why}")
+        return 2
+    }
+    return if good { 0 } else { 1 }
+}
+fn run(a: List[Text]) -> Bool! uses io, fs, net.connect, clock {
+    if a.len == 4 and a[0] == "compare" { return once(try a[1].parse_int(), try a[2].parse_int(), a[3]) }
+    if a.len == 2 and a[0] == "summary" {
+        try summary(a[1])
+        return true
+    }
+    fail USAGE
+}
