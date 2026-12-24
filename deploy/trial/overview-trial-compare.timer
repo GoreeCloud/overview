@@ -1,0 +1,10 @@
+[Unit]
+Description=Overview, side by side trial: compares both versions every hour
+
+[Timer]
+OnCalendar=*:05
+RandomizedDelaySec=120
+Persistent=yes
+
+[Install]
+WantedBy=timers.target

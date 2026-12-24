@@ -1,0 +1,36 @@
+[Unit]
+Description=Overview, side by side trial: compares both versions once
+After=overview-trial-go.service overview-trial-codi.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/share/goreecloud/overview-trial/trial compare 18801 18802 %S/goreecloud/overview-trial/compare/log
+# A difference is a result, and it is in the log.
+SuccessExitStatus=1
+TimeoutStartSec=50min
+# Only this service's own folder can be written. Of the home folder, it sees nothing but the program and the reports.
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/.local/share/goreecloud/overview-trial
+StateDirectory=goreecloud/overview-trial/compare
+StateDirectoryMode=0700
+UMask=0077
+# Nor any other disk.
+InaccessiblePaths=-/media -/mnt -/srv -/var/lib/docker
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=256M
+CPUQuota=25%
+TasksMax=300

@@ -10,14 +10,14 @@ def ok(good, what, more=''):
     global done, bad
     done += 1
     if not good: bad += 1; print(f'FAIL  {what}\n{str(more)[:3000]}', flush=True)
-# Below the numbers that the system hands out by itself, and never the same one twice.
+# Below the numbers that the system hands out by itself, and never the same one twice. It only asks whether somebody answers there.
+# Opening the port to try it would hand it to any program that another thread starts at that moment.
 PORTS = iter(range(10000 + os.getpid() % 5000, 32000)); LOCK = threading.Lock()
 def free():
     while True:
         with LOCK: port = next(PORTS)
-        try:
-            with socket.create_server(('127.0.0.1', port)): return port
-        except OSError: pass
+        with socket.socket() as s:
+            if s.connect_ex(('127.0.0.1', port)): return port
 def ask(port, path='/api/v1/overview', method='GET', headers={}):
     c = http.client.HTTPConnection('localhost', port, timeout=10); c.request(method, path, headers=headers); r = c.getresponse(); return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
 class Run:
@@ -44,12 +44,12 @@ def calm(v):
     return v
 def both(args, what, ready=None, change=lambda: None):
     """Starts both, and compares what they show."""
-    got = []
+    got, why = [], []
     for program in (GO, CODI):
         r = Run(program, *args)
-        if not r.said: got.append(('no start', r.stop()[0])); continue
+        if not r.said: code, err = r.stop(); got.append(('no start', code)); why.append(err); continue
         got.append(calm(r.view(ready) if ready else r.view())); code, err = r.stop(); ok(code == 0 and not err, f'{what}: ends well', (program, code, err))
-    ok(got[0] == got[1], what, f'Go:   {json.dumps(got[0])}\nCodi: {json.dumps(got[1])}'); return got
+    ok(got[0] == got[1], what, f'{why}\nGo:   {json.dumps(got[0])}\nCodi: {json.dumps(got[1])}'); return got
 
 def stamp(R, now, most): return now - timedelta(seconds=R.choice([0, 5, R.randrange(1, most), most - 60, most + 60, -200, -400]))
 def text(R, t): return R.choice([t.strftime('%Y-%m-%dT%H:%M:%SZ'), t.isoformat(), t.astimezone(timezone(timedelta(hours=-6))).isoformat()])
@@ -129,7 +129,7 @@ def main():
         for line in ('--port 0', '--port 70000', '--port x', '--port', '--sample --github Example', '--sample --servers d', f'--sample --assurance f --assurance-sha256 {pin}', '--assurance f', f'--assurance-sha256 {pin}', '--github ../x', '--github -a', '--github a-', '--address 0.0.0.0', 'extra', '--sample extra', '--sample --data d', '--sample=maybe', '-x'):
             codes = [subprocess.run([p, 'serve', *line.split()], capture_output=True, timeout=10, cwd=home).returncode for p in (GO, CODI)]; ok(codes == [2, 2], f'refuses {line}', codes)
         both([], 'no sources')
-        d = home / 'open'; d.mkdir(mode=0o755); ok(all(subprocess.run([p, 'serve', '--data', d], capture_output=True, timeout=10).returncode == 2 for p in (GO, CODI)), 'a folder that others can open is refused')
+        d = home / 'open'; d.mkdir(); d.chmod(0o755); ok(all(subprocess.run([p, 'serve', '--data', d], capture_output=True, timeout=10).returncode == 2 for p in (GO, CODI)), 'a folder that others can open is refused')
         # Only one of them can use a folder at a time.
         for a, b in ((GO, CODI), (CODI, GO), (CODI, CODI)):
             r = Run(a, '--data', home / 'one'); p = subprocess.run([b, 'serve', '--port', str(free()), '--data', home / 'one'], capture_output=True, text=True, timeout=10); ok(p.returncode == 2 and 'already using' in p.stderr, 'one at a time', p); r.stop()

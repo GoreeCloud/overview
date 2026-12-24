@@ -1,0 +1,37 @@
+[Unit]
+Description=Overview, side by side trial: the version in Codi
+
+[Service]
+ExecStart=%h/.local/share/goreecloud/overview-trial/overview serve --port 18802 --github GoreeCloud --servers @REPORTS@ --data %S/goreecloud/overview-trial/codi/data
+Restart=always
+RestartSec=30
+# Only this service's own folder can be written. Of the home folder, it sees nothing but the program and the reports.
+ProtectSystem=strict
+ProtectHome=tmpfs
+BindReadOnlyPaths=%h/.local/share/goreecloud/overview-trial
+BindReadOnlyPaths=@REPORTS@
+StateDirectory=goreecloud/overview-trial/codi
+StateDirectoryMode=0700
+UMask=0077
+# Nor any other disk.
+InaccessiblePaths=-/media -/mnt -/srv -/var/lib/docker
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+MemoryMax=256M
+CPUQuota=25%
+TasksMax=300
+
+[Install]
+WantedBy=default.target

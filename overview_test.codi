@@ -1,5 +1,6 @@
 // Tests for the Codi version that need a server or a source that misbehaves. `tests/codi/compare.py` does the rest.
 use service.collect
+use service.compare
 use service.github
 use service.history
 use service.observation
@@ -168,4 +169,40 @@ fn repeated(t: Text, times: Int) -> Text {
     var out = ""
     for i in 0..times { out += t }
     return out
+}
+
+// One source as the page gets it, with items `a` and `b`, and changes as "hours ago, item, value, before, after".
+fn shown(id: Text, seen: Text, open: Int, changes: List[Text]) -> json.Json! {
+    let now = try time.parse("2027-01-10T12:00:00Z")
+    var list: List[Text] = []
+    for c in changes {
+        let p = c.split(", ")
+        let at = now.plus(-(try p[0].parse_int()) * time.HOUR).text()
+        list.push(if p[2] == "added" or p[2] == "removed" { "\{\"at\":\"{at}\",\"id\":\"{p[1]}\",\"what\":\"{p[2]}\"\}" } else { "\{\"at\":\"{at}\",\"id\":\"{p[1]}\",\"what\":\"changed\",\"metric\":\"{p[2]}\",\"before\":{p[3]},\"after\":{p[4]}\}" })
+    }
+    return json.parse("\{\"sources\":[\{\"id\":\"{id}\",\"name\":\"N\",\"state\":\"current\",\"last_success\":\"{seen}\",\"kinds\":[],\"entities\":[\{\"id\":\"a\",\"observed_at\":\"{seen}\",\"values\":\{\"open\":{open}\}\},\{\"id\":\"b\"\}],\"changes\":[{list.join(",")}]\}]\}")
+}
+test "comparing two versions" {
+    let now = try time.parse("2027-01-10T12:00:00Z")
+    let early = "2027-01-10T11:50:00Z"
+    let late = "2027-01-10T11:59:00Z"
+    let of = fn(a: json.Json, b: json.Json) -> List[Text]! = compare.differences(a, b, now)
+    // GitHub's items carry the time of looking, so it may differ. A server's report has a time of its own.
+    expect (try of(try shown("github", early, 1, []), try shown("github", late, 1, []))) == [] and (try of(try shown("servers", early, 1, []), try shown("servers", late, 1, []))).len == 1
+    expect (try of(try shown("github", early, 1, []), try shown("github", early, 2, []))).len == 1 and (try of(try shown("github", early, 1, []), try shown("servers", early, 1, []))) == ["the sources are github in Go, servers in Codi"]
+    let changes = fn(a: List[Text], b: List[Text]) -> Int! = (try of(try shown("github", early, 1, a), try shown("github", early, 1, b))).len
+    // One looked more often, and saw a step in between.
+    expect (try changes(["3, a, open, 2, 3", "4, a, open, 1, 2"], ["3, a, open, 1, 3"])) == 0
+    // Something came and went between two looks of the other one.
+    expect (try changes(["3, a, open, 2, 1", "4, a, open, 1, 2"], [])) == 0 and (try changes([], ["3, c, removed", "4, c, added"])) == 0
+    // A real change that only one of them knows, in both directions.
+    expect (try changes(["3, a, open, 1, 2"], [])) == 1 and (try changes([], ["3, c, added"])) == 1 and (try changes(["3, a, open, 1, 2"], ["3, b, open, 1, 2"])) == 2
+    // Too new, or too old to say.
+    expect (try changes(["0, a, open, 1, 2"], [])) == 0 and (try changes(["30, a, open, 1, 2"], [])) == 0
+    // A full list says nothing about what is older than its end.
+    var full: List[Text] = []
+    for i in 0..100 { full.push("{2 + i / 50}, x{i}, added") }
+    var more = full
+    more.push("10, a, open, 1, 2")
+    expect (try changes(more, full)) == 0
 }

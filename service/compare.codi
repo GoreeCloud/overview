@@ -1,0 +1,94 @@
+// Compares what two versions of Overview show at the same moment.
+use service.read
+use std.json
+use std.time
+
+// Changes this close to the ends of the time that is looked at can be known to only one of them.
+const MARGIN = 3600000000000
+
+struct Source { id: Text, whole: json.Json }
+fn sources(v: json.Json) -> List[Source]! {
+    var out: List[Source] = []
+    for s in try read.list(v, "sources") { out.push(Source { id: try read.words(s, "id"), whole: s }) }
+    return out
+}
+fn short(j: json.Json) -> Text {
+    let t = json.write(j, 0)
+    return if t.len > 300 { "{t.slice(0, 300)}..." } else { t }
+}
+pub fn differences(go: json.Json, codi: json.Json, now: time.Time) -> List[Text]! {
+    let a = try sources(go)
+    let b = try sources(codi)
+    let names = fn(l: List[Source]) -> Text = l.map(fn(s) = s.id).join(", ")
+    if names(a) != names(b) { return ["the sources are {names(a)} in Go, {names(b)} in Codi"] }
+    var out: List[Text] = []
+    for i in 0..a.len {
+        // Everything that does not depend on when each of them looked.
+        for name in ["name", "scope", "state", "detail", "not_saved", "kinds"] {
+            let x = a[i].whole.get(name).otherwise(json.Json.Null)
+            let y = b[i].whole.get(name).otherwise(json.Json.Null)
+            if x != y { out.push("{a[i].id}, {name}: {short(x)} in Go, {short(y)} in Codi") }
+        }
+        let x = try items(a[i].whole)
+        let y = try items(b[i].whole)
+        for id in x.keys() {
+            match y.get(id) { None => out.push("{a[i].id}, {id}: only in Go"), Some(other) => { if x.get(id) != Option.Some(other) { out.push("{a[i].id}, {id}: {short(x.get(id).otherwise(json.Json.Null))} in Go, {short(other)} in Codi") } } }
+        }
+        for id in y.keys() { if not x.has(id) { out.push("{a[i].id}, {id}: only in Codi") } }
+        for t in try missed(a[i], b[i], now) { out.push(t) }
+    }
+    return out
+}
+fn items(source: json.Json) -> Map[Text, json.Json]! {
+    var out: Map[Text, json.Json] = Map.new()
+    // GitHub gives no time of its own, so there the time is the one of looking.
+    let own = (try read.words(source, "id")) == "github"
+    for e in try read.list(source, "entities") {
+        out.set(try read.words(e, "id"), match e { Object(f) => json.Json.Object(f.filter(fn(x) = not own or x.name != "observed_at")), _ => e })
+    }
+    return out
+}
+
+// What happened to one value: how it was before the first change that was seen, and after the last one.
+struct Move { from: json.Json, to: json.Json }
+struct Moves { since: time.Time, all: List[Seen] }
+struct Seen { at: time.Time, key: Text, from: json.Json, to: json.Json }
+fn moves(source: json.Json) -> Moves! {
+    var all: List[Seen] = []
+    var since = time.Time { ns: 0 }
+    for c in try read.list(source, "changes") {
+        let what = try read.words(c, "what")
+        let at = try read.moment(c, "at")
+        let there = fn(yes: Bool) -> json.Json = json.Json.Bool(yes)
+        let from = if what == "changed" { c.get("before").otherwise(json.Json.Null) } else { there(what == "removed") }
+        let to = if what == "changed" { c.get("after").otherwise(json.Json.Null) } else { there(what == "added") }
+        all.push(Seen { at: at, key: "{try read.words(c, "id")} {try read.words(c, "metric")}", from: from, to: to })
+        since = at
+    }
+    // The newest comes first. A list that is full may lack older ones.
+    return Moves { since: if all.len < 100 { time.Time { ns: 0 } } else { since }, all: all }
+}
+// Values that moved for one of them, while the other one saw nothing at all.
+fn missed(go: Source, codi: Source, now: time.Time) -> List[Text]! {
+    let a = try moves(go.whole)
+    let b = try moves(codi.whole)
+    var out: List[Text] = []
+    for turn in 0..2 {
+        let pair = if turn == 0 { [a, b] } else { [b, a] }
+        let known = if pair[1].since.ns > pair[0].since.ns { pair[1].since.ns } else { pair[0].since.ns }
+        let day = now.ns - time.DAY - MARGIN
+        let start = MARGIN + if known > day { known } else { day }
+        var moved: Map[Text, Move] = Map.new()
+        for s in pair[0].all {
+            if s.at.ns < start or s.at.ns > now.ns - MARGIN { continue }
+            moved.set(s.key, Move { from: s.from, to: match moved.get(s.key) { Some(later) => later.to, None => s.to } })
+        }
+        for key in moved.keys() {
+            let m = try moved.get(key).or_fail("")
+            // It came back to what it was, so the other one may have looked before and after.
+            if m.from == m.to or pair[1].all.any(fn(s) = s.key == key) { continue }
+            out.push("{go.id}, {key}: a change from {short(m.from)} to {short(m.to)} is only known to {if turn == 0 { "Go" } else { "Codi" }}")
+        }
+    }
+    return out
+}

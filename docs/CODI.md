@@ -1,6 +1,6 @@
 # The version in Codi
 
-Internal document revision: rev.1. Last edited: 2026-12-24T05:09:07Z.
+Internal document revision: rev.2. Last edited: 2026-12-24T12:28:24Z.
 
 `overview.codi` is the dashboard service written in [Codi](https://github.com/GoreeCloud/codi), GoreeCloud's own language. It does what `gc-overview serve` in Go does: same page, same API, same options, same saved files. It is meant to run beside the Go version for 30 days, and to take over only if both agree. Neither version is released or deployed.
 
@@ -39,7 +39,6 @@ It also ran once with real input, on December 23, 2026: it showed the reports of
 | A file with the same field twice | The last one counts | Refused |
 | Several sources at once | At most 4 are read at the same time | At most 16 |
 
-## Before the 30 days can start
+## The 30 days
 
-1. A place to run both, on one computer, for that computer only.
-2. A daily comparison of the two answers, with a record of every difference.
+How both versions run side by side, how they are compared and what counts as passed is in [Thirty days side by side](TRIAL.md).
