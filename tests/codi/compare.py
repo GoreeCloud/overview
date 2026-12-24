@@ -10,14 +10,14 @@ def ok(good, what, more=''):
     global done, bad
     done += 1
     if not good: bad += 1; print(f'FAIL  {what}\n{str(more)[:3000]}', flush=True)
-# Below the numbers that the system hands out by itself, and never the same one twice.
+# Below the numbers that the system hands out by itself, and never the same one twice. It only asks whether somebody answers there.
+# Opening the port to try it would hand it to any program that another thread starts at that moment.
 PORTS = iter(range(10000 + os.getpid() % 5000, 32000)); LOCK = threading.Lock()
 def free():
     while True:
         with LOCK: port = next(PORTS)
-        try:
-            with socket.create_server(('127.0.0.1', port)): return port
-        except OSError: pass
+        with socket.socket() as s:
+            if s.connect_ex(('127.0.0.1', port)): return port
 def ask(port, path='/api/v1/overview', method='GET', headers={}):
     c = http.client.HTTPConnection('localhost', port, timeout=10); c.request(method, path, headers=headers); r = c.getresponse(); return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
 class Run:
