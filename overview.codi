@@ -1,0 +1,111 @@
+// The Overview service in Codi. It does what `gc-overview serve` in Go does, with the same page, API and saved files, and is meant to
+// run beside it before it takes over. See docs/CODI.md.
+use service.assurance
+use service.collect
+use service.demo
+use service.github
+use service.history
+use service.observation
+use service.servers
+use service.web
+use std.http
+use std.net
+use std.tasks
+use std.time
+
+const PAGE = embed("internal/web/static/index.html")
+const SCRIPT = embed("internal/web/static/app.js")
+const STYLE = embed("internal/web/static/app.css")
+const TOKENS = embed("internal/web/static/gc-tokens.css")
+const ICON = embed("internal/web/static/icon.svg")
+const USAGE = "usage: overview serve [--sample] [--github ACCOUNT] [--servers FOLDER] [--assurance FILE --assurance-sha256 DIGEST] [--data FOLDER] [--port NUMBER]"
+
+struct Options { port: Int, sample: Bool, data: Text, github: Text, servers: Text, assurance: Text, pin: Text }
+
+fn parsed(words: List[Text]) -> Options! {
+    var o = Options { port: 8790, sample: false, data: "", github: "", servers: "", assurance: "", pin: "" }
+    var i = 0
+    while i < words.len {
+        let word = words[i]
+        i += 1
+        let start = if word.starts_with("--") { 2 } else { if word.starts_with("-") { 1 } else { fail "unexpected argument: {word}" } }
+        let equals = word.find("=")
+        let name = word.slice(start, if equals < 0 { word.len } else { equals })
+        if name == "sample" {
+            let v = if equals < 0 { "true" } else { word.slice(equals + 1, word.len) }
+            if v != "true" and v != "false" { fail "--sample is true or false" }
+            o.sample = v == "true"
+            continue
+        }
+        if not ["port", "data", "github", "servers", "assurance", "assurance-sha256"].contains(name) { fail "there is no option {word}" }
+        var value = ""
+        if equals >= 0 { value = word.slice(equals + 1, word.len) } else {
+            if i == words.len { fail "{word} needs a value" }
+            value = words[i]
+            i += 1
+        }
+        match name { "port" => { o.port = value.parse_int() catch _ { fail "--port needs a number" } }, "data" => { o.data = value }, "github" => { o.github = value }, "servers" => { o.servers = value }, "assurance" => { o.assurance = value }, _ => { o.pin = value } }
+    }
+    if o.port < 1 or o.port > 65535 { fail "a port is a number from 1 to 65535" }
+    if (o.assurance == "") != (o.pin == "") { fail "--assurance and --assurance-sha256 must be used together" }
+    // Invented and real data must never share a screen.
+    if o.sample and (o.github != "" or o.assurance != "" or o.servers != "") { fail "--sample cannot be combined with a real source" }
+    if o.sample and o.data != "" { fail "--sample cannot be saved with --data" }
+    return o
+}
+fn sources(o: Options) -> List[observation.Source]! uses fs.read, net.connect, clock {
+    if o.sample { return demo.sources(time.now()) }
+    var out: List[observation.Source] = []
+    if o.github != "" { out.push(try github.source(o.github, github.ADDRESS)) }
+    if o.servers != "" { out.push(servers.source(o.servers)) }
+    if o.assurance != "" { out.push(assurance.source(o.assurance, o.pin)) }
+    return out
+}
+
+fn serve(o: Options) -> ! uses io, fs, net, clock {
+    let list = try sources(o)
+    let run = fn(store: Option[history.Store]) -> ! = collect.prepare(list, store, fn(hub) = listen(o, hub))
+    if o.data == "" { try run(Option.None) } else { try history.open(o.data, fn(store) = run(Option.Some(store))) }
+}
+const STOPPED = "Overview was asked to stop"
+fn listen(o: Options, hub: collect.Hub) -> ! uses io, fs.write, net.listen, clock {
+    let assets = [
+        web.Asset { path: "/", kind: "text/html; charset=utf-8", body: PAGE }, web.Asset { path: "/app.js", kind: "text/javascript; charset=utf-8", body: SCRIPT },
+        web.Asset { path: "/app.css", kind: "text/css; charset=utf-8", body: STYLE }, web.Asset { path: "/gc-tokens.css", kind: "text/css; charset=utf-8", body: TOKENS },
+        web.Asset { path: "/icon.svg", kind: "image/svg+xml", body: ICON }
+    ]
+    let hosts = ["127.0.0.1:{o.port}", "localhost:{o.port}"]
+    // The address is fixed to this computer: there is no sign-in yet, so nobody else may connect. `web` looks at the names itself.
+    var how = http.on(o.port)
+    how.names = ["*"]
+    try net.listen(how.place, fn(l) -> ! {
+        print("Overview is at http://localhost:{o.port} (this computer only). Press Ctrl+C to stop.")
+        let both = tasks.both(fn() -> Bool! {
+            try http.serve_at(l, how, fn(r) = web.answer(r, hosts, assets, fn() = hub.view(o.sample)), fn(why) = print_error(why))
+            // This ends the reading as well. A save that has begun is finished first.
+            fail STOPPED
+            }, fn() -> Bool! {
+                try hub.run()
+                return true
+        }) catch why { if why == STOPPED { return } else { fail why } }
+    })
+}
+
+fn main() -> Int uses io, env, fs, net, clock {
+    let words = args()
+    if words.len == 0 or words[0] != "serve" {
+        print_error(USAGE)
+        return 2
+    }
+    var rest: List[Text] = []
+    for i in 1..words.len { rest.push(words[i]) }
+    let o = parsed(rest) catch why {
+        print_error("Overview could not start: {why}")
+        return 2
+    }
+    serve(o) catch why {
+        print_error("Overview could not start: {why}")
+        return 2
+    }
+    return 0
+}

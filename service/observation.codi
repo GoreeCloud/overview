@@ -1,0 +1,167 @@
+// The records that every source is reduced to. A source declares each kind of thing and each value it reports. Anything that it did
+// not declare is refused, so a provider that starts to send more can't widen what Overview keeps.
+use std.json
+use std.time
+
+pub const MOST_ENTITIES = 5000
+const MOST_TEXT = 200
+// How far the clock of a source may be ahead of this computer.
+pub const CLOCK_SKEW = 300000000000
+
+pub enum Value { Count(Int), Percent(Int), Moment(time.Time), Text(Text), Flag(Bool) }
+// `kind` is "count", "percent" (0 to 100), "time", "text" or "flag". `moves`: changes all the time, so it is not listed as a change.
+pub struct Metric { pub name: Text, pub label: Text, pub kind: Text, pub moves: Bool }
+pub struct Kind { pub name: Text, pub label: Text, pub metrics: List[Metric] }
+// Everything that a source reads. `scope` says it in one plain sentence. `subject` is what it was pointed at, such as an account;
+// saved history is only used again for the same one. `link_host` is the only place that links may lead to. Times are nanoseconds.
+pub struct About { pub id: Text, pub name: Text, pub scope: Text, pub subject: Text, pub link_host: Text, pub kinds: List[Kind], pub every: Int, pub stale_after: Int, pub limit: Int }
+
+pub struct Named { pub name: Text, pub value: Value }
+// `status` is "ok", "attention", "unknown", or "" for "not assessed", which must never be shown as healthy. A time of 0 means never.
+pub struct Entity { pub id: Text, pub kind: Text, pub name: Text, pub link: Text, pub status: Text, pub reason: Text, pub seen: time.Time, pub values: List[Named] }
+// `partial` says what is missing when a source could not be read in full.
+pub struct Batch { pub entities: List[Entity], pub partial: Text }
+
+// How reading a source ended. The words of an error are never shown, because they could hold an address or a password.
+pub enum Outcome { Read(Batch), Unavailable, Denied, Invalid, Limited(time.Time) }
+// `read` must not change anything at the source. It gets the number of the attempt, starting with 1.
+pub struct Source { pub about: About, pub read: fn(Int) -> Outcome! }
+
+pub const NEVER = 0
+pub fn never() -> time.Time = time.Time { ns: NEVER }
+
+// The values are kept in the order of their names.
+pub fn with(e: Entity, name: Text, value: Value) -> Entity {
+    var out = e
+    out.values.push(Named { name: name, value: value })
+    out.values = out.values.sorted_by(fn(a, b) = a.name < b.name)
+    return out
+}
+pub fn Entity.value(e: Entity, name: Text) -> Option[Value] = e.values.find(fn(v) = v.name == name).map(fn(v) = v.value)
+pub fn kind_of(v: Value) -> Text = match v { Count(_) => "count", Percent(_) => "percent", Moment(_) => "time", Text(_) => "text", Flag(_) => "flag" }
+pub fn same(a: Value, b: Value) -> Bool = a == b
+
+pub fn About.metric(d: About, kind: Text, name: Text) -> Option[Metric] {
+    for k in d.kinds { if k.name == kind { return k.metrics.find(fn(m) = m.name == name) } }
+    return Option.None
+}
+
+// ---- checks ----
+
+fn small(b: Int) -> Bool = b >= 97 and b <= 122
+fn digit(b: Int) -> Bool = b >= 48 and b <= 57
+// A short name of small letters, digits and dashes.
+pub fn is_slug(t: Text) -> Bool {
+    if t.len < 1 or t.len > 40 or not small(t.byte(0)) { return false }
+    for i in 0..t.len { if not small(t.byte(i)) and not digit(t.byte(i)) and t.byte(i) != 45 { return false } }
+    return true
+}
+// Letters, digits, and those of `more`. The first one is a letter or a digit unless `any_start`.
+pub fn made_of(t: Text, most: Int, more: Text, any_start: Bool) -> Bool {
+    if t.len < 1 or t.len > most { return false }
+    for i in 0..t.len {
+        let b = t.byte(i)
+        if small(b) or digit(b) or (b >= 65 and b <= 90) { continue }
+        if (i == 0 and not any_start) or not more.contains(t.slice(i, i + 1)) { return false }
+    }
+    return true
+}
+// Text that a person can read: not empty, not long, and without characters that can't be seen or that turn text around.
+pub fn is_plain(t: Text) -> Bool {
+    if t.len < 1 or t.len > MOST_TEXT { return false }
+    var at = 0
+    while at < t.len {
+        let c = character(t, at)
+        if c < 0 or hidden(c) { return false }
+        at += if c < 128 { 1 } else { if c < 2048 { 2 } else { if c < 65536 { 3 } else { 4 } } }
+    }
+    return true
+}
+// The number of the character at this place, or -1 if there is none in valid UTF-8.
+fn character(t: Text, at: Int) -> Int {
+    let b = t.byte(at)
+    if b < 128 { return b }
+    let more = if b >= 194 and b < 224 { 1 } else { if b >= 224 and b < 240 { 2 } else { if b >= 240 and b < 245 { 3 } else { 0 } } }
+    if more == 0 or at + more >= t.len { return -1 }
+    var c = b & (63 >> more)
+    for i in 1..more + 1 {
+        if t.byte(at + i) >> 6 != 2 { return -1 }
+        c = c << 6 | (t.byte(at + i) & 63)
+    }
+    if (more == 2 and c < 2048) or (more == 3 and c < 65536) or c > 1114111 or (c >= 55296 and c < 57344) { return -1 }
+    return c
+}
+// Unicode's control characters (Cc), and those that only steer how others look (Cf).
+fn hidden(c: Int) -> Bool {
+    if c < 8192 { return (c >= 0 and c <= 31) or (c >= 127 and c <= 159) or c == 173 or (c >= 1536 and c <= 1541) or c == 1564 or c == 1757 or c == 1807 or (c >= 2192 and c <= 2193) or c == 2274 or c == 6158 }
+    return (c >= 8203 and c <= 8207) or (c >= 8234 and c <= 8238) or (c >= 8288 and c <= 8292) or (c >= 8294 and c <= 8303) or c == 65279 or (c >= 65529 and c <= 65531) or c == 69821 or c == 69837 or (c >= 78896 and c <= 78911) or (c >= 113824 and c <= 113827) or (c >= 119155 and c <= 119162) or c == 917505 or (c >= 917536 and c <= 917631)
+}
+
+pub fn About.check(d: About) -> ! {
+    let bad = fn(what: Text) -> Text = "source \"{d.id}\": invalid {what}"
+    if not is_slug(d.id) { fail bad("id") }
+    if not is_plain(d.name) or not is_plain(d.scope) { fail bad("name or scope") }
+    if d.every < time.SECOND or d.limit <= 0 or d.stale_after < d.every { fail bad("timing") }
+    if d.kinds.len == 0 { fail bad("kinds") }
+    var kinds: Set[Text] = Set.new()
+    for k in d.kinds {
+        if not is_slug(k.name) or not is_plain(k.label) or not kinds.add(k.name) { fail bad("kind") }
+        // History uses "name" and "status" for the item itself.
+        var names = Set.of(["name", "status"])
+        for m in k.metrics {
+            if not is_slug(m.name) or not is_plain(m.label) or not names.add(m.name) { fail bad("metric") }
+            if not ["count", "percent", "time", "text", "flag"].contains(m.kind) { fail bad("metric type") }
+        }
+    }
+}
+// Refuses everything if one record does not fit what was declared.
+pub fn About.accepts(d: About, b: Batch, now: time.Time) -> Bool {
+    if b.entities.len > MOST_ENTITIES or (b.partial != "" and not is_plain(b.partial)) { return false }
+    let latest = now.ns + CLOCK_SKEW
+    var seen: Set[Text] = Set.new()
+    for e in b.entities {
+        let kind = match d.kinds.find(fn(k) = k.name == e.kind) { Some(k) => k, None => return false }
+        if not made_of(e.id, 150, "._:/-", false) or not seen.add(e.id) or not is_plain(e.name) or not link_fits(d, e.link) { return false }
+        let judged = e.status == "attention" or e.status == "unknown"
+        if not judged and e.status != "" and e.status != "ok" { return false }
+        if if judged { not is_plain(e.reason) } else { e.reason != "" } { return false }
+        if e.seen.ns > latest or (e.seen.ns == NEVER and e.status != "unknown") { return false }
+        for v in e.values {
+            let fits = match kind.metrics.find(fn(m) = m.name == v.name) { Some(m) => m.kind == kind_of(v.value), None => false }
+            let good = match v.value { Count(n) => n >= 0, Percent(n) => n >= 0 and n <= 100, Moment(t) => t.ns != NEVER and t.ns <= latest, Text(t) => is_plain(t), Flag(_) => true }
+            if not fits or not good { return false }
+        }
+    }
+    return true
+}
+fn link_fits(d: About, link: Text) -> Bool {
+    if link == "" { return true }
+    let start = "https://{d.link_host}/"
+    return d.link_host != "" and link.len <= 500 and link.starts_with(start) and made_of(link.slice(start.len, link.len) + "x", 500, "/._~%-", true)
+}
+
+// ---- JSON ----
+
+pub fn Value.to_json(v: Value) -> json.Json = match v { Count(n) => json.Json.Number(n), Percent(n) => json.Json.Number(n), Moment(t) => json.Json.Text(t.text()), Text(t) => json.Json.Text(t), Flag(b) => json.Json.Bool(b) }
+pub fn value_from(kind: Text, j: json.Json) -> Value! {
+    match j {
+        Number(n) => { if kind == "count" { return Value.Count(n) } else { if kind == "percent" { return Value.Percent(n) } } }
+        Text(t) => { if kind == "text" { return Value.Text(t) } else { if kind == "time" { return Value.Moment(try time.parse(t)) } } }
+        Bool(b) => { if kind == "flag" { return Value.Flag(b) } }
+        _ => {}
+    }
+    fail "this is no value of the kind {kind}"
+}
+// What is empty is left out.
+pub fn add(var fields: List[json.Field], name: Text, value: Text) { if value != "" { fields.push(json.field(name, json.Json.Text(value))) } }
+pub fn add_time(var fields: List[json.Field], name: Text, t: time.Time) { if t.ns != NEVER { fields.push(json.field(name, json.Json.Text(t.text()))) } }
+pub fn Entity.to_json(e: Entity) -> json.Json {
+    var f = [json.field("id", json.Json.Text(e.id)), json.field("kind", json.Json.Text(e.kind)), json.field("name", json.Json.Text(e.name))]
+    add(var f, "link", e.link)
+    add(var f, "status", e.status)
+    add(var f, "reason", e.reason)
+    add_time(var f, "observed_at", e.seen)
+    if e.values.len > 0 { f.push(json.field("values", json.Json.Object(e.values.map(fn(v) = json.field(v.name, v.value.to_json()))))) }
+    return json.Json.Object(f)
+}
+pub fn Kind.to_json(k: Kind) -> json.Json = json.Json.Object([json.field("name", json.Json.Text(k.name)), json.field("label", json.Json.Text(k.label)), json.field("metrics", if k.metrics.len == 0 { json.Json.Null } else { json.Json.List(k.metrics.map(fn(m) = json.Json.Object([json.field("name", json.Json.Text(m.name)), json.field("label", json.Json.Text(m.label)), json.field("type", json.Json.Text(m.kind))]))) })])

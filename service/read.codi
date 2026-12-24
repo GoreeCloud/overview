@@ -1,0 +1,27 @@
+// Reads parts of JSON that somebody else wrote. What is missing or `null` gives the empty value; another kind of value is an error.
+use std.json
+use std.time
+
+const ODD = "a value is of another kind"
+fn part(j: json.Json, name: Text) -> json.Json! {
+    match j { Object(_) => return j.get(name).otherwise(json.Json.Null), _ => fail ODD }
+}
+pub fn words(j: json.Json, name: Text) -> Text! {
+    match try part(j, name) { Text(t) => return t, Null => return "", _ => fail ODD }
+}
+pub fn int(j: json.Json, name: Text) -> Option[Int]! {
+    match try part(j, name) { Number(n) => return Option.Some(n), Null => return Option.None, _ => fail ODD }
+}
+pub fn flag(j: json.Json, name: Text) -> Option[Bool]! {
+    match try part(j, name) { Bool(b) => return Option.Some(b), Null => return Option.None, _ => fail ODD }
+}
+pub fn moment(j: json.Json, name: Text) -> time.Time! {
+    let t = try words(j, name)
+    return if t == "" { time.Time { ns: 0 } } else { try time.parse(t) }
+}
+pub fn object(j: json.Json, name: Text) -> json.Json! {
+    match try part(j, name) { Object(f) => return json.Json.Object(f), Null => return json.Json.Object([]), _ => fail ODD }
+}
+pub fn list(j: json.Json, name: Text) -> List[json.Json]! {
+    match try part(j, name) { List(l) => return l, Null => return [], _ => fail ODD }
+}

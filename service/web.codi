@@ -1,0 +1,33 @@
+// The page and its read-only API, for this computer only.
+use std.http
+use std.json
+
+pub struct Asset { pub path: Text, pub kind: Text, pub body: Text }
+const POLICY = "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+// Answers GET and HEAD for requests that are addressed to one of `hosts`. Looking at the host keeps a website from reaching this
+// server through a name that it points at this computer. Only the paths in `assets` and the API exist.
+pub fn answer(r: http.Request, hosts: List[Text], assets: List[Asset], view: fn() -> json.Json!) -> http.Response! {
+    let refuse = fn(status: Int, why: Text) -> http.Response = guarded(http.plain(why + "\n").with_status(status))
+    let host = small(r.header("Host").otherwise(""))
+    if not hosts.contains(host) { return refuse(421, "wrong address") }
+    if r.method != "GET" and r.method != "HEAD" { return refuse(405, "read only").with_header("Allow", "GET, HEAD") }
+    if r.path == "/api/v1/overview" {
+        // Browsers send this header. Other sites have no reason to ask.
+        let site = r.header("Sec-Fetch-Site").otherwise("")
+        if site != "" and site != "same-origin" and site != "none" { return refuse(403, "not allowed") }
+        return guarded(http.json(try view()))
+    }
+    match assets.find(fn(a) = a.path == r.path) { Some(a) => return guarded(http.reply(200, a.kind, a.body)), None => return refuse(404, "not found") }
+}
+fn guarded(r: http.Response) -> http.Response {
+    var out = r
+    let headers = [["Content-Security-Policy", POLICY], ["X-Content-Type-Options", "nosniff"], ["Referrer-Policy", "no-referrer"], ["Cross-Origin-Opener-Policy", "same-origin"], ["Cross-Origin-Resource-Policy", "same-origin"], ["Cache-Control", "no-store"]]
+    for h in headers { out = out.with_header(h[0], h[1]) }
+    return out
+}
+// Host names mean the same in capital letters.
+fn small(t: Text) -> Text {
+    let big = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    return t.chars().map(fn(c) = if big.contains(c) { "abcdefghijklmnopqrstuvwxyz".slice(big.find(c), big.find(c) + 1) } else { c }).join("")
+}

@@ -1,10 +1,14 @@
 # Changelogs
 
-Internal document revision: rev.5. Last edited: 2026-12-22T17:45:25Z.
+Internal document revision: rev.6. Last edited: 2026-12-24T05:09:07Z.
 
 No version has been released.
 
 ## Unreleased
+
+### 2026-12-23
+
+- Added the dashboard service in Codi, beside the Go version. Both give the same answers in every comparison. See [The version in Codi](CODI.md).
 
 ### 2026-12-22
 

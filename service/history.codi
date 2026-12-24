@@ -1,0 +1,171 @@
+// Works out what changed between two reads of a source, and keeps the result on disk between restarts. The files are the same as
+// those of the version in Go, so each can go on with what the other one saved.
+use service.observation
+use service.read
+use std.files
+use std.hash
+use std.json
+use std.time
+
+const MOST_AGE = 7776000000000000
+const MOST_CHANGES = 1000
+const MOST_FILE = 33554432
+
+// `what` is "added", "removed" or "changed". `metric` is a declared value, or "name" or "status" for the item itself.
+pub struct Change { pub at: time.Time, pub kind: Text, pub id: Text, pub name: Text, pub what: Text, pub metric: Text, pub before: Option[observation.Value], pub after: Option[observation.Value] }
+// Everything known about one source. `unseen` are items that an incomplete read did not mention. They may still exist, so they are
+// neither shown nor reported as removed. The newest change comes first.
+pub struct Record { pub at: time.Time, pub batch: observation.Batch, pub unseen: List[observation.Entity], pub changes: List[Change] }
+pub fn nothing() -> Record = Record { at: observation.never(), batch: observation.Batch { entities: [], partial: "" }, unseen: [], changes: [] }
+
+// The record after a new accepted read.
+pub fn Record.next(r: Record, d: observation.About, batch: observation.Batch, at: time.Time) -> Record {
+    var known: Map[Text, observation.Entity] = Map.new()
+    for e in r.batch.entities { known.set(e.id, e) }
+    for e in r.unseen { known.set(e.id, e) }
+    let plain = fn(e: observation.Entity, what: Text) -> Change = Change { at: at, kind: e.kind, id: e.id, name: e.name, what: what, metric: "", before: Option.None, after: Option.None }
+    var fresh: List[Change] = []
+    for e in batch.entities {
+        match known.take(e.id) {
+            Some(old) => { for c in compare(d, old, e, at) { fresh.push(c) } }
+            // The first read is the starting point, not a list of additions.
+            None => { if r.at.ns != observation.NEVER { fresh.push(plain(e, "added")) } }
+        }
+    }
+    var unseen: List[observation.Entity] = []
+    for before in [r.batch.entities, r.unseen] {
+        for e in before {
+            if not known.has(e.id) { continue }
+            if batch.partial == "" { fresh.push(plain(e, "removed")) } else { if unseen.len < observation.MOST_ENTITIES { unseen.push(e) } }
+        }
+    }
+    for c in r.changes { fresh.push(c) }
+    return Record { at: at, batch: batch, unseen: unseen, changes: trimmed(fresh, at) }
+}
+fn compare(d: observation.About, old: observation.Entity, e: observation.Entity, at: time.Time) -> List[Change] {
+    var out: List[Change] = []
+    let changed = fn(metric: Text, before: Option[observation.Value], after: Option[observation.Value]) -> Change = Change { at: at, kind: e.kind, id: e.id, name: e.name, what: "changed", metric: metric, before: before, after: after }
+    let words = fn(t: Text) -> Option[observation.Value] = Option.Some(observation.Value.Text(t))
+    if old.name != e.name { out.push(changed("name", words(old.name), words(e.name))) }
+    if old.status != e.status { out.push(changed("status", words(status_text(old.status)), words(status_text(e.status)))) }
+    var names = Set.of(old.values.map(fn(v) = v.name))
+    for v in e.values { let new = names.add(v.name) }
+    for name in names.items().sorted() {
+        let before = old.value(name)
+        let after = e.value(name)
+        let moves = match d.metric(e.kind, name) { Some(m) => m.moves, None => false }
+        if not moves and before != after { out.push(changed(name, before, after)) }
+    }
+    return out
+}
+fn status_text(s: Text) -> Text = match s { "ok" => "OK", "attention" => "Needs attention", "unknown" => "Unknown", _ => "Not assessed" }
+fn trimmed(changes: List[Change], now: time.Time) -> List[Change] {
+    var kept: List[Change] = []
+    for c in changes {
+        if kept.len == MOST_CHANGES { break }
+        if c.at.ns >= now.ns - MOST_AGE { kept.push(c) }
+    }
+    return kept
+}
+pub fn Change.to_json(c: Change) -> json.Json {
+    var f = [json.field("at", json.Json.Text(c.at.text())), json.field("kind", json.Json.Text(c.kind)), json.field("id", json.Json.Text(c.id)), json.field("name", json.Json.Text(c.name)), json.field("what", json.Json.Text(c.what))]
+    observation.add(var f, "metric", c.metric)
+    match c.before { Some(v) => f.push(json.field("before", v.to_json())), None => {} }
+    match c.after { Some(v) => f.push(json.field("after", v.to_json())), None => {} }
+    return json.Json.Object(f)
+}
+
+// ---- on disk ----
+
+// One file for each source, in a private folder. Each save replaces the whole file in one step.
+pub struct Store { folder: Text }
+
+// Prepares the folder, and makes sure that no other Overview uses it while `work` runs.
+pub fn open(folder: Text, work: fn(Store) -> !) -> ! uses fs {
+    let new = files.make_folder(folder) catch why { fail "the data folder could not be created: {why}" }
+    let info = try files.target_info(folder)
+    if info.kind != files.Kind.Folder or info.mode & 63 != 0 { fail "the data folder must be a folder that only you can open (mode 700)" }
+    files.lock("{folder}/lock", fn() -> ! {
+        // A crash while saving can leave an unfinished file behind.
+        for name in try files.list(folder) { if name.starts_with(".new-") { let gone = try files.remove("{folder}/{name}") } }
+        try work(Store { folder: folder })
+    }) catch why { fail if why.ends_with("is in use by another program") { "another Overview is already using this data folder" } else { why } }
+}
+fn Store.path(s: Store, d: observation.About) -> Text = "{s.folder}/{d.id}.json"
+
+pub fn Store.save(s: Store, d: observation.About, r: Record) -> ! uses fs.write {
+    let entities = fn(l: List[observation.Entity]) -> json.Json = json.Json.List(l.map(fn(e) = e.to_json()))
+    var f = [json.field("source", json.Json.Text(d.id)), json.field("subject", json.Json.Text(d.subject)), json.field("at", json.Json.Text(r.at.text()))]
+    observation.add(var f, "partial", r.batch.partial)
+    f.push(json.field("entities", entities(r.batch.entities)))
+    if r.unseen.len > 0 { f.push(json.field("unseen", entities(r.unseen))) }
+    if r.changes.len > 0 { f.push(json.field("changes", json.Json.List(r.changes.map(fn(c) = c.to_json())))) }
+    let record = json.write(json.Json.Object(f), 0)
+    let all = "\{\"schema\":1,\"sha256\":\"{hash.sha256(record)}\",\"record\":{record}}"
+    if all.len > MOST_FILE { fail "history is too large to save" }
+    try files.replace(s.path(d), all)
+}
+// Removes everything that was saved about a source.
+pub fn Store.erase(s: Store, d: observation.About) -> ! uses fs.write { let was = try files.remove(s.path(d)) }
+
+// What was saved, or an empty record. Never changes or removes a file that it can't use.
+pub fn Store.load(s: Store, d: observation.About, now: time.Time) -> Record! uses fs.read {
+    if not try files.exists(s.path(d)) { return nothing() }
+    let raw = (try files.read_target(s.path(d), MOST_FILE)).data
+    return unpack(raw, d, now) catch why { fail "saved history {s.path(d)} {why}. The file was left as it is" }
+}
+const DAMAGED = "is damaged"
+fn unpack(raw: Text, d: observation.About, now: time.Time) -> Record! {
+    let all = json.parse(raw) catch _ { fail DAMAGED }
+    let schema = read.int(all, "schema") catch _ { fail DAMAGED }
+    if schema != Option.Some(1) { fail "was written by a different version of Overview" }
+    // The hash is that of the exact text of the record, which comes last.
+    let mark = "\"record\":"
+    let at = raw.find(mark)
+    if at < 0 or not raw.ends_with("}") { fail DAMAGED }
+    let record = raw.slice(at + mark.len, raw.len - 1)
+    let sum = read.words(all, "sha256") catch _ { fail DAMAGED }
+    if hash.sha256(record) != sum { fail DAMAGED }
+    let j = read.object(all, "record") catch _ { fail DAMAGED }
+    let source = read.words(j, "source") catch _ { fail DAMAGED }
+    if source != d.id { fail DAMAGED }
+    let subject = read.words(j, "subject") catch _ { fail DAMAGED }
+    if subject != d.subject { fail "belongs to \"{subject}\", not \"{d.subject}\". Use a different data folder" }
+    let r = record_from(j, d) catch _ { fail DAMAGED }
+    // Saved data gets the same checks as data from the source.
+    if r.at.ns == observation.NEVER or r.at.ns > now.ns + observation.CLOCK_SKEW or not d.accepts(r.batch, now) or not d.accepts(observation.Batch { entities: r.unseen, partial: "" }, now) { fail "is damaged, or this computer's clock is wrong" }
+    return Record { at: r.at, batch: r.batch, unseen: r.unseen, changes: trimmed(r.changes, now) }
+}
+fn record_from(j: json.Json, d: observation.About) -> Record! {
+    var changes: List[Change] = []
+    for c in try read.list(j, "changes") { for one in try change_from(c, d) { changes.push(one) } }
+    return Record { at: try read.moment(j, "at"), batch: observation.Batch { entities: try entities_from(try read.list(j, "entities"), d), partial: try read.words(j, "partial") }, unseen: try entities_from(try read.list(j, "unseen"), d), changes: changes }
+}
+// Leaves out whatever the source no longer declares, so an update that collects less also keeps less.
+fn entities_from(l: List[json.Json], d: observation.About) -> List[observation.Entity]! {
+    var out: List[observation.Entity] = []
+    for j in l {
+        let kind = try read.words(j, "kind")
+        if not d.kinds.any(fn(k) = k.name == kind) { continue }
+        var e = observation.Entity { id: try read.words(j, "id"), kind: kind, name: try read.words(j, "name"), link: try read.words(j, "link"), status: try read.words(j, "status"), reason: try read.words(j, "reason"), seen: try read.moment(j, "observed_at"), values: [] }
+        match try read.object(j, "values") {
+            Object(fields) => { for f in fields { match d.metric(kind, f.name) { Some(m) => { e = observation.with(e, f.name, try observation.value_from(m.kind, f.value)) }, None => {} } } }
+            _ => {}
+        }
+        out.push(e)
+    }
+    return out
+}
+// One change, or none if it is about something that is no longer declared.
+fn change_from(j: json.Json, d: observation.About) -> List[Change]! {
+    let kind = try read.words(j, "kind")
+    let what = try read.words(j, "what")
+    var c = Change { at: try read.moment(j, "at"), kind: kind, id: try read.words(j, "id"), name: try read.words(j, "name"), what: what, metric: try read.words(j, "metric"), before: Option.None, after: Option.None }
+    if not d.kinds.any(fn(k) = k.name == kind) { return [] }
+    if what != "changed" { return if what == "added" or what == "removed" { [c] } else { [] } }
+    var type = "text"
+    if c.metric != "name" and c.metric != "status" { match d.metric(kind, c.metric) { Some(m) => { type = m.kind }, None => return [] } }
+    match j.get("before") { Some(v) => { c.before = Option.Some(try observation.value_from(type, v)) }, None => {} }
+    match j.get("after") { Some(v) => { c.after = Option.Some(try observation.value_from(type, v)) }, None => {} }
+    return [c]
+}

@@ -1,0 +1,47 @@
+// Invented sources that show every state. Nothing here is read from a real system.
+use service.observation
+use std.time
+
+pub fn sources(start: time.Time) -> List[observation.Source] {
+    let metric = fn(name: Text, label: Text, kind: Text) -> observation.Metric = observation.Metric { name: name, label: label, kind: kind, moves: name == "disk-used" }
+    let repositories = observation.Kind { name: "repository", label: "Repositories", metrics: [metric("last-push", "Last push", "time"), metric("open-items", "Open issues and pull requests", "count"), metric("archived", "Archived", "flag")] }
+    let services = observation.Kind { name: "service", label: "Services", metrics: [metric("uptime-days", "Days running", "count"), metric("version", "Version", "text")] }
+    let devices = observation.Kind { name: "device", label: "Devices", metrics: [metric("system", "System", "text"), metric("disk-used", "Disk used", "percent")] }
+    let source = fn(id: Text, name: Text, scope: Text, kind: observation.Kind, read: fn(Int) -> observation.Outcome!) -> observation.Source {
+        return observation.Source { about: observation.About { id: id, name: name, scope: scope, subject: "", link_host: "", kinds: [kind], every: time.SECOND, stale_after: time.HOUR, limit: time.SECOND }, read: read }
+    }
+    return [
+        source("sample-code", "Sample code host", "Invented repositories.", repositories, fn(attempt) -> observation.Outcome! {
+            let names = ["sample-atlas", "sample-beacon", "sample-cedar", "sample-drift-with-a-much-longer-repository-name"]
+            var out: List[observation.Entity] = []
+            for i in 0..names.len {
+                var e = entity("repository", names[i], start)
+                e.id = "repository/{names[i]}"
+                e = observation.with(e, "last-push", observation.Value.Moment(start.plus(-(1 + i * i * 9) * time.HOUR)))
+                // One more after the first time, so that a change can be seen.
+                e = observation.with(e, "open-items", observation.Value.Count(i * 3 + if attempt > 1 { 2 * (i % 2) } else { 0 }))
+                out.push(observation.with(e, "archived", observation.Value.Flag(i == 2)))
+            }
+            return observation.Outcome.Read(observation.Batch { entities: out, partial: "" })
+        }),
+        source("sample-services", "Sample services", "Invented services.", services, fn(attempt) -> observation.Outcome! {
+            let one = fn(name: Text, status: Text, reason: Text, days: Int) -> observation.Entity {
+                var e = entity("service", name, start)
+                e.id = "service/{name}"
+                e.status = status
+                e.reason = reason
+                return observation.with(observation.with(e, "uptime-days", observation.Value.Count(days)), "version", observation.Value.Text("0.0-sample"))
+            }
+            return observation.Outcome.Read(observation.Batch { partial: "One sample host did not answer.", entities: [one("sample-calendar", "ok", "", 12), one("sample-photos", "attention", "Restarted 4 times today", 0), one("sample-notes", "unknown", "No health check is set up", 31)] })
+        }),
+        source("sample-network", "Sample network", "Invented devices.", devices, fn(attempt) -> observation.Outcome! {
+            if attempt > 1 { return observation.Outcome.Unavailable }
+            var e = entity("device", "sample-laptop", start)
+            e.id = "device/sample-laptop"
+            return observation.Outcome.Read(observation.Batch { entities: [observation.with(observation.with(e, "system", observation.Value.Text("Linux")), "disk-used", observation.Value.Percent(41))], partial: "" })
+        }),
+        source("sample-dns", "Sample DNS", "Always refuses access.", devices, fn(attempt) -> observation.Outcome! = observation.Outcome.Denied),
+        source("sample-hosting", "Sample hosting", "Never responds.", devices, fn(attempt) -> observation.Outcome! = observation.Outcome.Unavailable)
+    ]
+}
+fn entity(kind: Text, name: Text, at: time.Time) -> observation.Entity = observation.Entity { id: "", kind: kind, name: name, link: "", status: "", reason: "", seen: at, values: [] }

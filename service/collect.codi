@@ -1,0 +1,146 @@
+// Reads every source on a schedule, and keeps the last accepted result of each. One that is slow, fails or crashes never affects
+// another.
+use service.history
+use service.observation
+use std.json
+use std.tasks
+use std.time
+
+const MOST_WAIT = 3600000000000
+// How many changes of each source are sent.
+const MOST_SHOWN = 100
+
+// `trouble` says how the last attempt ended: "" for well, or "unavailable", "denied", "invalid" or "limited".
+struct State { record: history.Record, not_saved: Bool, trouble: Text, failures: Int, last: time.Time, next: time.Time }
+pub struct Hub { sources: List[observation.Source], states: tasks.Shared[List[State]], store: Option[history.Store] }
+
+// Prepares the sources for as long as `work` runs. With a store, it starts from what was saved.
+pub fn prepare(sources: List[observation.Source], store: Option[history.Store], work: fn(Hub) -> !) -> ! uses fs.read, clock {
+    var ids: Set[Text] = Set.new()
+    var states: List[State] = []
+    for s in sources {
+        try s.about.check()
+        if not ids.add(s.about.id) { fail "source \"{s.about.id}\" is listed twice" }
+        let record = match store { Some(d) => try d.load(s.about, time.now()), None => history.nothing() }
+        states.push(State { record: record, not_saved: false, trouble: "", failures: 0, last: record.at, next: observation.never() })
+    }
+    try tasks.share(states, fn(shared) = work(Hub { sources: sources, states: shared, store: store }))
+}
+fn Hub.update(h: Hub, i: Int, change: fn(State) -> State) -> ! {
+    let now = try h.states.change(fn(all) -> List[State]! {
+        var next = all
+        next[i] = change(all[i])
+        return next
+    })
+}
+
+// Reads until the task is cancelled.
+pub fn Hub.run(h: Hub) -> ! uses fs.write, clock {
+    var places: List[Int] = []
+    for i in 0..h.sources.len { places.push(i) }
+    try tasks.each(places, fn(i) -> ! {
+        var wait = try h.first_wait(i)
+        var attempt = 1
+        while true {
+            try tasks.sleep(wait / 1000000)
+            wait = try h.attempt(i, attempt)
+            attempt += 1
+        }
+    })
+}
+// Keeps repeated restarts from using up what a source allows. Sources that are read every few minutes are simply read at once.
+pub fn Hub.first_wait(h: Hub, i: Int) -> Int! uses clock {
+    let every = h.sources[i].about.every
+    let at = (try h.states.get())[i].record.at
+    if every <= 5 * time.MINUTE or at.ns == observation.NEVER { return 0 }
+    let now = time.now()
+    let left = at.ns + every - now.ns
+    let wait = if left < 0 { 0 } else { if left > every { every } else { left } }
+    try h.update(i, fn(s) -> State {
+        var new = s
+        new.next = now.plus(wait)
+        return new
+    })
+    return wait
+}
+// Reads one source once, and gives how long to wait before the next time, in nanoseconds.
+pub fn Hub.attempt(h: Hub, i: Int, number: Int) -> Int! uses fs.write, clock {
+    let source = h.sources[i]
+    let got = tasks.alone(fn() = tasks.within(source.about.limit / 1000000, fn() = source.read(number))) catch _ { observation.Outcome.Unavailable }
+    try tasks.check()
+    let now = time.now()
+    // Only this task changes the record of this source. The disk is used first, so it never holds up the page.
+    let before = (try h.states.get())[i]
+    var after = before
+    after.last = now
+    var again = observation.never()
+    after.trouble = match got {
+        Read(batch) => if source.about.accepts(batch, now) { after.record = before.record.next(source.about, batch, now); "" } else { "invalid" }
+        Denied => { after.record = history.nothing(); "denied" }
+        Limited(at) => { again = at; "limited" }
+        Invalid => "invalid"
+        Unavailable => "unavailable"
+    }
+    match h.store {
+        Some(store) => {
+            if after.trouble == "" { after.not_saved = done(fn() = store.save(source.about, after.record)) == false }
+            // Access was withdrawn, so what it once allowed has to go too.
+            if after.trouble == "denied" { after.not_saved = done(fn() = store.erase(source.about)) == false }
+        }
+        None => {}
+    }
+    after.failures = if after.trouble == "" { 0 } else { before.failures + 1 }
+    var wait = if after.trouble == "" { source.about.every } else { backoff(source.about.every, after.failures) }
+    if again.ns - now.ns > wait { wait = again.ns - now.ns }
+    // Spreads the reads, so that sources don't all wake up together.
+    wait += time.now().ns / 1000 % (wait / 10 + 1)
+    after.next = now.plus(wait)
+    try h.update(i, fn(s) = after)
+    return wait
+}
+fn done(work: fn() -> !) -> Bool {
+    work() catch _ { return false }
+    return true
+}
+pub fn backoff(every: Int, failures: Int) -> Int {
+    var wait = every
+    for i in 1..failures { if wait < MOST_WAIT { wait *= 2 } }
+    if wait > MOST_WAIT { wait = MOST_WAIT }
+    return if wait < every { every } else { wait }
+}
+
+// What the page shows. How fresh it is gets worked out here, so data goes stale even if reading stops altogether.
+pub fn Hub.view(h: Hub, sample: Bool) -> json.Json! uses clock {
+    let now = time.now()
+    let states = try h.states.get()
+    var sources: List[json.Json] = []
+    for i in 0..h.sources.len {
+        let d = h.sources[i].about
+        let s = states[i]
+        let how = s.condition(d, now)
+        var f = [json.field("id", json.Json.Text(d.id)), json.field("name", json.Json.Text(d.name)), json.field("scope", json.Json.Text(d.scope)), json.field("state", json.Json.Text(how.state))]
+        observation.add(var f, "detail", how.detail)
+        observation.add_time(var f, "last_success", s.record.at)
+        observation.add_time(var f, "last_attempt", s.last)
+        observation.add_time(var f, "next_attempt", s.next)
+        if s.not_saved { f.push(json.field("not_saved", json.Json.Bool(true))) }
+        var changes: List[json.Json] = []
+        for c in s.record.changes { if changes.len < MOST_SHOWN { changes.push(c.to_json()) } }
+        f.push(json.field("changes", json.Json.List(changes)))
+        f.push(json.field("kinds", json.Json.List(d.kinds.map(fn(k) = k.to_json()))))
+        f.push(json.field("entities", json.Json.List(s.record.batch.entities.map(fn(e) = e.to_json()))))
+        sources.push(json.Json.Object(f))
+    }
+    return json.Json.Object([json.field("sample", json.Json.Bool(sample)), json.field("schema", json.Json.Number(1)), json.field("saved", json.Json.Bool(h.store.is_some())), json.field("generated_at", json.Json.Text(now.text())), json.field("sources", json.Json.List(sources))])
+}
+struct Condition { state: Text, detail: Text }
+fn State.condition(s: State, d: observation.About, now: time.Time) -> Condition {
+    let is = fn(state: Text, detail: Text) -> Condition = Condition { state: state, detail: detail }
+    if s.last.ns == observation.NEVER { return is("waiting", "") }
+    if s.trouble == "denied" { return is("denied", "Access was refused, so nothing from this source is kept.") }
+    if s.record.at.ns == observation.NEVER { return is("unavailable", explained(s.trouble)) }
+    if now.ns - s.record.at.ns > d.stale_after { return is("stale", if s.trouble == "" { "No recent update." } else { explained(s.trouble) }) }
+    if s.trouble != "" { return is("delayed", explained(s.trouble)) }
+    return if s.record.batch.partial != "" { is("partial", s.record.batch.partial) } else { is("current", "") }
+}
+fn explained(trouble: Text) -> Text = match trouble { "limited" => "The source's request limit was reached.", "invalid" => "The source sent data that Overview did not accept.", _ => "The source did not respond as expected." }

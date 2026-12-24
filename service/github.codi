@@ -1,0 +1,82 @@
+// Reads the public list of repositories of one GitHub account. It only asks one fixed address, holds no password, and so can neither
+// see private repositories nor change anything.
+use service.observation
+use service.read
+use std.http
+use std.json
+use std.time
+
+pub const ADDRESS = "https://api.github.com"
+const PAGE = 100
+const MOST_PAGES = 10
+const MOST_BODY = 4194304
+
+fn small(t: Text) -> Text {
+    let big = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+    return t.chars().map(fn(c) = if big.contains(c) { "abcdefghijklmnopqrstuvwxyz".slice(big.find(c), big.find(c) + 1) } else { c }).join("")
+}
+fn is_account(t: Text) -> Bool = observation.made_of(t, 39, "-", false) and not t.ends_with("-")
+
+pub fn source(owner: Text, address: Text) -> observation.Source! uses net.connect, clock {
+    if not is_account(owner) { fail "not a valid GitHub account name" }
+    let metric = fn(name: Text, label: Text, kind: Text) -> observation.Metric = observation.Metric { name: name, label: label, kind: kind, moves: false }
+    let about = observation.About {
+        id: "github", name: "GitHub", scope: "Public repository details for {owner}. No code, private repositories or sign-in.", subject: small(owner), link_host: "github.com",
+        kinds: [observation.Kind { name: "repository", label: "Repositories", metrics: [metric("last-push", "Last push", "time"), metric("open-items", "Open issues and pull requests", "count"), metric("language", "Main language", "text"), metric("archived", "Archived", "flag")] }],
+        // GitHub allows 60 requests an hour without sign-in. Ten pages every 15 minutes stay under that.
+        every: 15 * time.MINUTE, stale_after: time.HOUR, limit: 30 * time.SECOND
+    }
+    return observation.Source { about: about, read: fn(attempt) -> observation.Outcome! = collect(owner, address) }
+}
+
+fn collect(owner: Text, address: Text) -> observation.Outcome! uses net.connect, clock {
+    var out: List[observation.Entity] = []
+    var seen: Set[Int] = Set.new()
+    for page in 1..MOST_PAGES + 1 {
+        var q = http.ask("GET", "{address}/users/{owner}/repos?page={page}&per_page={PAGE}&sort=full_name&type=owner").with_header("Accept", "application/vnd.github+json").with_header("X-GitHub-Api-Version", "2022-11-28").with_header("User-Agent", "GoreeCloud-Overview")
+        q.most = MOST_BODY
+        let answer = try q.send()
+        if answer.status != 200 { return failure(answer) }
+        let rows = json.parse(answer.body) catch _ { return observation.Outcome.Invalid }
+        match rows {
+            List(l) => {
+                if l.len > PAGE { return observation.Outcome.Invalid }
+                for row in l {
+                    let id = (read.int(row, "id") catch _ { return observation.Outcome.Invalid }).otherwise(0)
+                    // A repository can move to the next page while the list is read.
+                    if not seen.add(id) { continue }
+                    out.push(repository(row, id, owner) catch _ { return observation.Outcome.Invalid })
+                }
+                if l.len < PAGE { return observation.Outcome.Read(observation.Batch { entities: out, partial: "" }) }
+            }
+            _ => return observation.Outcome.Invalid
+        }
+    }
+    return observation.Outcome.Read(observation.Batch { entities: out, partial: "Only the first {MOST_PAGES * PAGE} repositories were read." })
+}
+fn repository(row: json.Json, id: Int, owner: Text) -> observation.Entity! uses clock {
+    let name = try read.words(row, "name")
+    if id <= 0 or not observation.made_of(name, 100, "._-", true) or (try read.flag(row, "private")) != Option.Some(false) { fail "this is not a public repository" }
+    // The link is built here instead of being taken from the answer.
+    var e = observation.Entity { id: "repository/{id}", kind: "repository", name: name, link: "https://github.com/{owner}/{name}", status: "", reason: "", seen: time.now(), values: [] }
+    e = observation.with(e, "open-items", observation.Value.Count((try read.int(row, "open_issues_count")).otherwise(0)))
+    e = observation.with(e, "archived", observation.Value.Flag((try read.flag(row, "archived")).otherwise(false)))
+    let pushed = try read.moment(row, "pushed_at")
+    if pushed.ns != observation.NEVER { e = observation.with(e, "last-push", observation.Value.Moment(pushed)) }
+    let language = try read.words(row, "language")
+    if language != "" { e = observation.with(e, "language", observation.Value.Text(language)) }
+    return e
+}
+fn failure(answer: http.Response) -> observation.Outcome uses clock {
+    let number = fn(name: Text) -> Int = answer.header(name).otherwise("").parse_int() catch _ { -1 }
+    if answer.status == 429 or answer.header("Retry-After").is_some() or (answer.status == 403 and answer.header("X-RateLimit-Remaining") == Option.Some("0")) {
+        let now = time.now()
+        // A wrong or hostile header must not silence the source for days.
+        let latest = now.plus(2 * time.HOUR)
+        let wait = number("Retry-After")
+        let reset = number("X-RateLimit-Reset")
+        let again = if wait > 0 { if wait > 7200 { latest } else { now.plus(wait * time.SECOND) } } else { if reset >= 0 { time.of_seconds(reset) catch _ { latest } } else { now.plus(time.MINUTE) } }
+        return observation.Outcome.Limited(if again.ns > latest.ns { latest } else { again })
+    }
+    return if [401, 403, 404, 410].contains(answer.status) { observation.Outcome.Denied } else { observation.Outcome.Unavailable }
+}
