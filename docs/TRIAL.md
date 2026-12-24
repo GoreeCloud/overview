@@ -12,7 +12,7 @@ The Go and the Codi version of the dashboard run next to each other on one compu
 | `overview-trial-codi` | The Codi version, on port 18802 |
 | `overview-trial-compare`, every hour | Compares both, and writes one line into a file |
 
-Both answer only on the computer itself. They start with the computer and again after a crash. The system lets them read the program and the reports, and write their own folder. They see nothing else of the home folder, and get at most 256 MB of memory and a quarter of one processor each.
+Both answer only on the computer itself. They start with the computer and again after a crash. The system lets them read the program and the reports, and write their own folder. They see nothing else of the home folder and no other disks, and get at most 256 MB of memory and a quarter of one processor each.
 
 ## How they are compared
 

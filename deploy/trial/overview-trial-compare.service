@@ -15,6 +15,8 @@ BindReadOnlyPaths=%h/.local/share/goreecloud/overview-trial
 StateDirectory=goreecloud/overview-trial/compare
 StateDirectoryMode=0700
 UMask=0077
+# Nor any other disk.
+InaccessiblePaths=-/media -/mnt -/srv -/var/lib/docker
 PrivateTmp=yes
 PrivateDevices=yes
 NoNewPrivileges=yes
