@@ -1,7 +1,7 @@
 """Gives the Go version and the Codi version of Overview the same input, and compares every answer.
 
 Usage: compare.py GO_PROGRAM CODI_PROGRAM [ROUNDS] [SEED]. Uses only this computer, and only invented data."""
-import concurrent.futures as cf, copy, hashlib, http.client, json, os, pathlib, random, shutil, signal, socket, subprocess, sys, tempfile, time
+import concurrent.futures as cf, copy, hashlib, http.client, json, os, pathlib, random, shutil, signal, socket, subprocess, sys, tempfile, threading, time
 from datetime import datetime, timedelta, timezone
 
 GO, CODI = (str(pathlib.Path(p).resolve()) for p in sys.argv[1:3]); ROUNDS = int(sys.argv[3]) if len(sys.argv) > 3 else 60; SEED = int(sys.argv[4]) if len(sys.argv) > 4 else random.randrange(1 << 32)
@@ -10,8 +10,14 @@ def ok(good, what, more=''):
     global done, bad
     done += 1
     if not good: bad += 1; print(f'FAIL  {what}\n{str(more)[:3000]}', flush=True)
+# Below the numbers that the system hands out by itself, and never the same one twice.
+PORTS = iter(range(10000 + os.getpid() % 5000, 32000)); LOCK = threading.Lock()
 def free():
-    with socket.create_server(('127.0.0.1', 0)) as s: return s.getsockname()[1]
+    while True:
+        with LOCK: port = next(PORTS)
+        try:
+            with socket.create_server(('127.0.0.1', port)): return port
+        except OSError: pass
 def ask(port, path='/api/v1/overview', method='GET', headers={}):
     c = http.client.HTTPConnection('localhost', port, timeout=10); c.request(method, path, headers=headers); r = c.getresponse(); return r.status, {k.lower(): v for k, v in r.getheaders()}, r.read()
 class Run:

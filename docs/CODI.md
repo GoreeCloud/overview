@@ -28,6 +28,8 @@ The options are those in [Dashboard](DASHBOARD.md). The `assurance` commands for
 
 `overview_test.codi` tests the GitHub source against a stand-in, and sources that fail, hang and crash. CI also runs the browser checks with the Codi version.
 
+It also ran once with real input, on December 23, 2026: it showed the reports of two servers as they were, and all 74 public repositories with the same values as GitHub gave directly.
+
 ## Where it differs on purpose
 
 | Case | Go | Codi |
@@ -40,5 +42,4 @@ The options are those in [Dashboard](DASHBOARD.md). The `assurance` commands for
 ## Before the 30 days can start
 
 1. A place to run both, on one computer, for that computer only.
-2. A first run with real reports and the real GitHub list. So far, all input was invented.
-3. A daily comparison of the two answers, with a record of every difference.
+2. A daily comparison of the two answers, with a record of every difference.

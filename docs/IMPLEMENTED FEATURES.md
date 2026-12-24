@@ -13,7 +13,7 @@ All of this is development source. Nothing is released or deployed.
 | Saved history | Tests for restart, damage, wrong version, wrong account, failed saves, deletion after refused access, and restoring a copy elsewhere. The real program was killed 60 times while running and always started again with usable history | Linux only so far. Not encrypted. A real power cut is untested |
 | GitHub source | Tests against a local stand-in server. One live read on December 22, 2026 returned 69 public repositories in full, with only declared fields | Failures and request limits were only tested against the stand-in |
 | Server health source | Tests for every status, old and missing reports, malformed data, and shared or linked files. The test reports were also accepted by Server Tools' own checks | Run once with real reports from two servers on December 22, 2026; the numbers matched. Counts only, no container names |
-| The service in Codi | `tests/codi/compare.py` gives both versions the same input and compares every answer. `overview_test.codi` covers GitHub and sources that misbehave | Only with invented input. Linux x64 only. See [The version in Codi](CODI.md) |
+| The service in Codi | `tests/codi/compare.py` gives both versions the same input and compares every answer. `overview_test.codi` covers GitHub and sources that misbehave | Ran once with real reports and the real GitHub list. Linux x64 only. See [The version in Codi](CODI.md) |
 | Assurance file source | Tests with synthetic files | Stages are reported by the reviewer, not verified |
 | Assurance Lens, Delta, Brief and Trail | Existing tests. See [Assurance Lens](ASSURANCE-LENS.md) | Offline commands only |
 
