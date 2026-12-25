@@ -171,13 +171,14 @@ fn repeated(t: Text, times: Int) -> Text {
     return out
 }
 
-// One source as the page gets it, with items `a` and `b`, and changes as "hours ago, item, value, before, after".
+// One source as the page gets it, with items `a` and `b`, and changes as "hours ago, item, value, before, after". With an `m`, it is minutes.
 fn shown(id: Text, seen: Text, open: Int, changes: List[Text]) -> json.Json! {
     let now = try time.parse("2027-01-10T12:00:00Z")
     var list: List[Text] = []
     for c in changes {
         let p = c.split(", ")
-        let at = now.plus(-(try p[0].parse_int()) * time.HOUR).text()
+        let ago = if p[0].ends_with("m") { (try p[0].slice(0, p[0].len - 1).parse_int()) * time.MINUTE } else { (try p[0].parse_int()) * time.HOUR }
+        let at = now.plus(-ago).text()
         list.push(if p[2] == "added" or p[2] == "removed" { "\{\"at\":\"{at}\",\"id\":\"{p[1]}\",\"what\":\"{p[2]}\"\}" } else { "\{\"at\":\"{at}\",\"id\":\"{p[1]}\",\"what\":\"changed\",\"metric\":\"{p[2]}\",\"before\":{p[3]},\"after\":{p[4]}\}" })
     }
     return json.parse("\{\"sources\":[\{\"id\":\"{id}\",\"name\":\"N\",\"state\":\"current\",\"last_success\":\"{seen}\",\"kinds\":[],\"entities\":[\{\"id\":\"a\",\"observed_at\":\"{seen}\",\"values\":\{\"open\":{open}\}\},\{\"id\":\"b\"\}],\"changes\":[{list.join(",")}]\}]\}")
@@ -205,4 +206,31 @@ test "comparing two versions" {
     var more = full
     more.push("10, a, open, 1, 2")
     expect (try changes(more, full)) == 0
+    // It lasted longer than the time between two looks, so the other one has missed it.
+    expect (try changes(["180m, a, open, 2, 1", "240m, a, open, 1, 2"], [])) == 0 and (try changes(["179m, a, open, 2, 1", "240m, a, open, 1, 2"], [])) == 1 and (try changes([], ["2, c, removed", "9, c, added"])) == 1
+    // Several short ones after each other are still short. One that is long among them is told once.
+    expect (try changes(["200m, a, open, 2, 1", "210m, a, open, 1, 2", "300m, a, open, 3, 1", "310m, a, open, 1, 3"], [])) == 0 and (try changes(["200m, a, open, 2, 1", "300m, a, open, 1, 2", "500m, a, open, 3, 1", "700m, a, open, 1, 3"], [])) == 1
+    // A step that is over just now, and one whose end is too new to say.
+    expect (try changes(["50m, a, open, 2, 1", "61m, a, open, 1, 2"], [])) == 0 and (try changes(["50m, a, open, 2, 1", "300m, a, open, 1, 2"], [])) == 0
+    // What the trial met on December 25, 2026: a pull request was open for 85 seconds, and one of them looked just then. The end
+    // of the full list lies 48 minutes before that, or between the two halves of the step.
+    var busy: List[Text] = ["290m, a, open, 16, 15", "306m, a, open, 15, 16"]
+    for i in 0..98 { busy.push("354m, y{i}, added") }
+    var other: List[Text] = []
+    for i in 0..100 { other.push("371m, y{i}, added") }
+    let only = fn(l: List[Text]) = l.filter(fn(t) = t.contains(", a open"))
+    let told = fn(x: List[Text], y: List[Text]) -> List[Text]! = only(try of(try shown("github", early, 1, x), try shown("github", early, 1, y)))
+    expect (try told(busy, other)) == [] and (try told(other, busy)) == []
+    busy[1] = "289m, z, added"
+    busy[2] = "300m, y0, added"
+    var half: List[Text] = busy.filter(fn(t) = not t.starts_with("354m"))
+    for i in 0..97 { half.push("300m, y{i}, added") }
+    expect half.len == 100 and (try told(half, other)) == []
+    // What the other one may have dropped does not count: here it only knows the last 330 minutes.
+    var end: List[Text] = []
+    for i in 0..100 { end.push("330m, y{i}, added") }
+    expect (try told(["300m, a, open, 2, 1", "700m, a, open, 1, 2"], end)) == [] and (try told(["200m, a, open, 2, 1", "700m, a, open, 1, 2"], end)).len == 1
+    // A real change is still told next to a full list.
+    half[0] = "120m, a, open, 1, 2"
+    expect (try told(half, other)) == ["github, a open: a change from 1 to 2 is only known to Go"] and (try told(other, half)) == ["github, a open: a change from 1 to 2 is only known to Codi"]
 }

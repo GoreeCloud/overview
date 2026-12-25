@@ -1,6 +1,6 @@
 # Thirty days side by side
 
-Internal document revision: rev.1. Last edited: 2026-12-24T12:28:24Z.
+Internal document revision: rev.2. Last edited: 2026-12-25T09:50:00Z.
 
 The Go and the Codi version of the dashboard run next to each other on one computer, with the same real sources, for 30 days. Every hour, `trial.codi` compares what they show. The Codi version may take over only if they agree. See [The version in Codi](CODI.md).
 
@@ -18,8 +18,10 @@ Both answer only on the computer itself. They start with the computer and again 
 
 - Everything that the page shows about a source has to be the same: state, items, status, reasons and values.
 - They look at GitHub at different moments, so something new can reach one a little earlier. The comparison tries again for up to 40 minutes. Only what stays different counts.
-- A change that one of them listed must be known to the other. A step that came and went between two looks is no difference.
+- A change that one of them listed must be known to the other. A step that came and went between two looks is no difference, if it lasted no longer than an hour.
 - The line in the file also says how much memory and processor time each has used.
+
+On December 25, 2026, the comparison itself was corrected, and the 30 days went on. It had read a step of 16 minutes as a missed change, because the end of the list of changes lay between its two halves. Since then it goes by how long a value lasted. That also shows long steps that one version missed, which went unnoticed before.
 
 ## Install
 
@@ -60,5 +62,5 @@ systemctl --user daemon-reload
 ## Passed when
 
 - 30 days have gone by, with at least 23 comparisons on every day that the computer was on.
-- No difference stays unexplained. A fault that is fixed on the way starts the 30 days again.
+- No difference stays unexplained. A fault in a version that is fixed on the way starts the 30 days again. A fault in the comparison alone does not.
 - Neither version stopped by itself.

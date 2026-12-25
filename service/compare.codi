@@ -3,7 +3,7 @@ use service.read
 use std.json
 use std.time
 
-// Changes this close to the ends of the time that is looked at can be known to only one of them.
+// What is newer than this, or lasted no longer, can be known to only one of them.
 const MARGIN = 3600000000000
 
 struct Source { id: Text, whole: json.Json }
@@ -49,8 +49,7 @@ fn items(source: json.Json) -> Map[Text, json.Json]! {
     return out
 }
 
-// What happened to one value: how it was before the first change that was seen, and after the last one.
-struct Move { from: json.Json, to: json.Json }
+// What happened to the values of one source.
 struct Moves { since: time.Time, all: List[Seen] }
 struct Seen { at: time.Time, key: Text, from: json.Json, to: json.Json }
 fn moves(source: json.Json) -> Moves! {
@@ -68,26 +67,31 @@ fn moves(source: json.Json) -> Moves! {
     // The newest comes first. A list that is full may lack older ones.
     return Moves { since: if all.len < 100 { time.Time { ns: 0 } } else { since }, all: all }
 }
-// Values that moved for one of them, while the other one saw nothing at all.
+// Values that one of them had for more than an hour, while the other one saw no change at all. Both look several times in an
+// hour, so nothing that lasts longer can come and go between two looks.
 fn missed(go: Source, codi: Source, now: time.Time) -> List[Text]! {
     let a = try moves(go.whole)
     let b = try moves(codi.whole)
     var out: List[Text] = []
     for turn in 0..2 {
         let pair = if turn == 0 { [a, b] } else { [b, a] }
-        let known = if pair[1].since.ns > pair[0].since.ns { pair[1].since.ns } else { pair[0].since.ns }
+        // Before this, one of them may have dropped what it knew.
         let day = now.ns - time.DAY - MARGIN
-        let start = MARGIN + if known > day { known } else { day }
-        var moved: Map[Text, Move] = Map.new()
-        for s in pair[0].all {
-            if s.at.ns < start or s.at.ns > now.ns - MARGIN { continue }
-            moved.set(s.key, Move { from: s.from, to: match moved.get(s.key) { Some(later) => later.to, None => s.to } })
-        }
-        for key in moved.keys() {
-            let m = try moved.get(key).or_fail("")
-            // It came back to what it was, so the other one may have looked before and after.
-            if m.from == m.to or pair[1].all.any(fn(s) = s.key == key) { continue }
-            out.push("{go.id}, {key}: a change from {short(m.from)} to {short(m.to)} is only known to {if turn == 0 { "Go" } else { "Codi" }}")
+        let known = [a.since.ns, b.since.ns, day].fold(day, fn(x, y) = if x > y { x } else { y })
+        var last: Map[Text, json.Json] = Map.new()
+        for s in pair[0].all { if not last.has(s.key) { last.set(s.key, s.to) } }
+        // From when each value was as it is before the change at hand. For the first one, that is at least since `known`.
+        var held: Map[Text, Int] = Map.new()
+        var told: Map[Text, Bool] = Map.new()
+        for s in pair[0].all.reversed() {
+            if s.at.ns < known { continue }
+            let from = held.get(s.key).otherwise(known)
+            held.set(s.key, s.at.ns)
+            // Without a change of its own, the other one has always had the value that is there now.
+            if last.get(s.key) == Option.Some(s.from) or s.at.ns - from <= MARGIN or s.at.ns > now.ns - MARGIN { continue }
+            if told.has(s.key) or pair[1].all.any(fn(o) = o.key == s.key) { continue }
+            told.set(s.key, true)
+            out.push("{go.id}, {s.key}: a change from {short(s.from)} to {short(s.to)} is only known to {if turn == 0 { "Go" } else { "Codi" }}")
         }
     }
     return out
