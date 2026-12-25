@@ -1,7 +1,8 @@
 // Compares the two versions of Overview while they run side by side, and writes one line about it into a file. See docs/TRIAL.md.
 //
-//   trial compare PORT_GO PORT_CODI FILE    compares once; exits with 1 if something differs
-//   trial summary FILE                      says what the file holds
+//   trial compare PORT_GO PORT_CODI FILE [SECONDS PAUSE]    compares once; exits with 1 if something differs. It tries for
+//                                                           SECONDS, with a pause of so many milliseconds. For tests.
+//   trial summary FILE                                      says what the file holds
 use service.compare
 use service.read
 use std.files
@@ -12,8 +13,8 @@ use std.time
 
 const USAGE = "usage: trial compare PORT_GO PORT_CODI FILE, or trial summary FILE"
 const MOST_VIEW = 33554432
-// Both read their sources at moments of their own, GitHub about every 15 minutes. So what differs now has to be the same a little
-// later. Only what stays different for this long counts.
+// Both read their sources at moments of their own, GitHub about every 15 minutes. So each thing that differs now has to be the
+// same once within this time. What only begins to differ meanwhile is left to the next comparison, an hour later.
 const PATIENCE = 2400000000000
 const PAUSE_MS = 20000
 const MOST_TOLD = 20
@@ -44,21 +45,24 @@ fn used(name: Text) -> json.Json uses fs.read {
 
 // ---- the two commands ----
 
-fn once(go: Int, codi: Int, file: Text) -> Bool! uses io, fs, net.connect, clock {
+fn once(go: Int, codi: Int, file: Text, patience: Int, pause: Int) -> Bool! uses io, fs, net.connect, clock {
     let start = time.now()
-    var found: List[Text] = []
-    var result = ""
-    var states: json.Json = json.Json.Null
+    var open: Option[List[compare.Difference]] = Option.None
+    var silent = ""
     while true {
-        result = "same"
-        found = both(go, codi) catch why {
-            result = "no answer"
-            [why]
+        silent = ""
+        let found = both(go, codi) catch why {
+            silent = why
+            []
         }
-        if found.len == 0 or time.now().ns - start.ns > PATIENCE { break }
-        try tasks.sleep(PAUSE_MS)
+        if silent == "" { open = Option.Some(match open { Some(before) => compare.unsettled(before, found), None => found }) }
+        if (silent == "" and open == Option.Some([])) or time.now().ns - start.ns > patience { break }
+        try tasks.sleep(pause)
     }
-    if found.len > 0 and result == "same" { result = "different" }
+    let left = open.otherwise([])
+    let result = if silent != "" { "no answer" } else { if left.len > 0 { "different" } else { "same" } }
+    var found = left.map(fn(d) = d.text)
+    if silent != "" { found = [silent] }
     var told: List[json.Json] = []
     for f in found { if told.len < MOST_TOLD { told.push(json.Json.Text(f)) } }
     let line = json.write(json.Json.Object([
@@ -70,7 +74,7 @@ fn once(go: Int, codi: Int, file: Text) -> Bool! uses io, fs, net.connect, clock
     print(line)
     return result == "same"
 }
-fn both(go: Int, codi: Int) -> List[Text]! uses net.connect, clock {
+fn both(go: Int, codi: Int) -> List[compare.Difference]! uses net.connect, clock {
     let a = view(go) catch why { fail "Go: {why}" }
     let b = view(codi) catch why { fail "Codi: {why}" }
     return compare.differences(a, b, time.now())
@@ -114,7 +118,8 @@ fn main() -> Int uses io, env, fs, net.connect, clock {
     return if good { 0 } else { 1 }
 }
 fn run(a: List[Text]) -> Bool! uses io, fs, net.connect, clock {
-    if a.len == 4 and a[0] == "compare" { return once(try a[1].parse_int(), try a[2].parse_int(), a[3]) }
+    if a.len == 4 and a[0] == "compare" { return once(try a[1].parse_int(), try a[2].parse_int(), a[3], PATIENCE, PAUSE_MS) }
+    if a.len == 6 and a[0] == "compare" { return once(try a[1].parse_int(), try a[2].parse_int(), a[3], (try a[4].parse_int()) * time.SECOND, try a[5].parse_int()) }
     if a.len == 2 and a[0] == "summary" {
         try summary(a[1])
         return true

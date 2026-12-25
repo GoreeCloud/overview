@@ -77,6 +77,7 @@ jobs:
       - run: .codi/target/release/codi test overview_test.codi
       - run: .codi/target/release/codi build overview.codi -o overview && go build -o gc-overview ./cmd/gc-overview
       - run: .codi/target/release/codi build trial.codi -o trial
+      - run: python3 tests/codi/trial.py ./trial
       - run: python3 tests/codi/compare.py ./gc-overview ./overview 200
       - run: npm ci --ignore-scripts --no-audit --no-fund
         working-directory: tests/browser

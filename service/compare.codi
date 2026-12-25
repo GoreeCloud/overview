@@ -1,4 +1,5 @@
 // Compares what two versions of Overview show at the same moment.
+use service.history
 use service.read
 use std.json
 use std.time
@@ -16,29 +17,49 @@ fn short(j: json.Json) -> Text {
     let t = json.write(j, 0)
     return if t.len > 300 { "{t.slice(0, 300)}..." } else { t }
 }
-pub fn differences(go: json.Json, codi: json.Json, now: time.Time) -> List[Text]! {
+// One thing that is not the same. `what` names it, so that it can be found again a little later, when the values are others.
+pub struct Difference { pub what: Text, pub text: Text }
+pub fn differences(go: json.Json, codi: json.Json, now: time.Time) -> List[Difference]! {
     let a = try sources(go)
     let b = try sources(codi)
     let names = fn(l: List[Source]) -> Text = l.map(fn(s) = s.id).join(", ")
-    if names(a) != names(b) { return ["the sources are {names(a)} in Go, {names(b)} in Codi"] }
-    var out: List[Text] = []
+    if names(a) != names(b) { return [Difference { what: "sources", text: "the sources are {names(a)} in Go, {names(b)} in Codi" }] }
+    var out: List[Difference] = []
     for i in 0..a.len {
         // Everything that does not depend on when each of them looked.
-        for name in ["name", "scope", "state", "detail", "not_saved", "kinds"] {
-            let x = a[i].whole.get(name).otherwise(json.Json.Null)
-            let y = b[i].whole.get(name).otherwise(json.Json.Null)
-            if x != y { out.push("{a[i].id}, {name}: {short(x)} in Go, {short(y)} in Codi") }
-        }
+        for name in ["name", "scope", "state", "detail", "not_saved", "kinds"] { for d in unlike("{a[i].id}, {name}", a[i].whole.get(name), b[i].whole.get(name)) { out.push(d) } }
         let x = try items(a[i].whole)
         let y = try items(b[i].whole)
         for id in x.keys() {
-            match y.get(id) { None => out.push("{a[i].id}, {id}: only in Go"), Some(other) => { if x.get(id) != Option.Some(other) { out.push("{a[i].id}, {id}: {short(x.get(id).otherwise(json.Json.Null))} in Go, {short(other)} in Codi") } } }
+            let what = "{a[i].id}, {id}"
+            match y.get(id) { None => out.push(Difference { what: what, text: "{what}: only in Go" }), Some(other) => { for d in apart(what, x.get(id).otherwise(json.Json.Null), other) { out.push(d) } } }
         }
-        for id in y.keys() { if not x.has(id) { out.push("{a[i].id}, {id}: only in Codi") } }
-        for t in try missed(a[i], b[i], now) { out.push(t) }
+        for id in y.keys() { if not x.has(id) { out.push(Difference { what: "{a[i].id}, {id}", text: "{a[i].id}, {id}: only in Codi" }) } }
+        for d in try missed(a[i], b[i], now) { out.push(d) }
     }
     return out
 }
+// Every part of two items that is not the same, and every value by itself.
+fn apart(what: Text, a: json.Json, b: json.Json) -> List[Difference] {
+    var names: List[Text] = []
+    for j in [a, b] { match j { Object(f) => { for x in f { if not names.contains(x.name) { names.push(x.name) } } }, _ => { if a != b { return unlike(what, Option.Some(a), Option.Some(b)) } } } }
+    var out: List[Difference] = []
+    for name in names {
+        let x = a.get(name)
+        let y = b.get(name)
+        let found = if name == "values" and x.is_some() and y.is_some() { apart(what, x.otherwise(json.Json.Null), y.otherwise(json.Json.Null)) } else { unlike("{what} {name}", x, y) }
+        for d in found { out.push(d) }
+    }
+    return out
+}
+fn unlike(what: Text, a: Option[json.Json], b: Option[json.Json]) -> List[Difference] {
+    let x = a.otherwise(json.Json.Null)
+    let y = b.otherwise(json.Json.Null)
+    return if x == y { [] } else { [Difference { what: what, text: "{what}: {short(x)} in Go, {short(y)} in Codi" }] }
+}
+// Both look at their sources at moments of their own, so one of them can be a little behind. What is not the same has to be found
+// at every try. As soon as it was the same once, it is settled, whatever has changed elsewhere since then.
+pub fn unsettled(open: List[Difference], found: List[Difference]) -> List[Difference] = found.filter(fn(d) = open.any(fn(o) = o.what == d.what))
 fn items(source: json.Json) -> Map[Text, json.Json]! {
     var out: Map[Text, json.Json] = Map.new()
     // GitHub gives no time of its own, so there the time is the one of looking.
@@ -48,10 +69,18 @@ fn items(source: json.Json) -> Map[Text, json.Json]! {
     }
     return out
 }
+// What a source shows now for one value, in the words of its list of changes. Without a name, whether the item is there at all.
+fn shows(all: Map[Text, json.Json], id: Text, metric: Text) -> json.Json {
+    let e = match all.get(id) { Some(e) => e, None => return if metric == "" { json.Json.Bool(false) } else { json.Json.Null } }
+    if metric == "" { return json.Json.Bool(true) }
+    if metric == "name" { return e.get("name").otherwise(json.Json.Null) }
+    if metric == "status" { return json.Json.Text(history.status_text(read.words(e, "status") catch _ { "" })) }
+    return e.get("values").otherwise(json.Json.Null).get(metric).otherwise(json.Json.Null)
+}
 
 // What happened to the values of one source.
 struct Moves { since: time.Time, all: List[Seen] }
-struct Seen { at: time.Time, key: Text, from: json.Json, to: json.Json }
+struct Seen { at: time.Time, id: Text, metric: Text, key: Text, from: json.Json, to: json.Json }
 fn moves(source: json.Json) -> Moves! {
     var all: List[Seen] = []
     var since = time.Time { ns: 0 }
@@ -61,7 +90,9 @@ fn moves(source: json.Json) -> Moves! {
         let there = fn(yes: Bool) -> json.Json = json.Json.Bool(yes)
         let from = if what == "changed" { c.get("before").otherwise(json.Json.Null) } else { there(what == "removed") }
         let to = if what == "changed" { c.get("after").otherwise(json.Json.Null) } else { there(what == "added") }
-        all.push(Seen { at: at, key: "{try read.words(c, "id")} {try read.words(c, "metric")}", from: from, to: to })
+        let id = try read.words(c, "id")
+        let metric = try read.words(c, "metric")
+        all.push(Seen { at: at, id: id, metric: metric, key: "{id} {metric}", from: from, to: to })
         since = at
     }
     // The newest comes first. A list that is full may lack older ones.
@@ -69,17 +100,16 @@ fn moves(source: json.Json) -> Moves! {
 }
 // Values that one of them had for more than an hour, while the other one saw no change at all. Both look several times in an
 // hour, so nothing that lasts longer can come and go between two looks.
-fn missed(go: Source, codi: Source, now: time.Time) -> List[Text]! {
+fn missed(go: Source, codi: Source, now: time.Time) -> List[Difference]! {
     let a = try moves(go.whole)
     let b = try moves(codi.whole)
-    var out: List[Text] = []
+    let here = [try items(codi.whole), try items(go.whole)]
+    var out: List[Difference] = []
     for turn in 0..2 {
         let pair = if turn == 0 { [a, b] } else { [b, a] }
         // Before this, one of them may have dropped what it knew.
         let day = now.ns - time.DAY - MARGIN
         let known = [a.since.ns, b.since.ns, day].fold(day, fn(x, y) = if x > y { x } else { y })
-        var last: Map[Text, json.Json] = Map.new()
-        for s in pair[0].all { if not last.has(s.key) { last.set(s.key, s.to) } }
         // From when each value was as it is before the change at hand. For the first one, that is at least since `known`.
         var held: Map[Text, Int] = Map.new()
         var told: Map[Text, Bool] = Map.new()
@@ -87,11 +117,12 @@ fn missed(go: Source, codi: Source, now: time.Time) -> List[Text]! {
             if s.at.ns < known { continue }
             let from = held.get(s.key).otherwise(known)
             held.set(s.key, s.at.ns)
-            // Without a change of its own, the other one has always had the value that is there now.
-            if last.get(s.key) == Option.Some(s.from) or s.at.ns - from <= MARGIN or s.at.ns > now.ns - MARGIN { continue }
+            // Without a change of its own, the other one has always had the value that it shows now.
+            if shows(here[turn], s.id, s.metric) == s.from or s.at.ns - from <= MARGIN or s.at.ns > now.ns - MARGIN { continue }
             if told.has(s.key) or pair[1].all.any(fn(o) = o.key == s.key) { continue }
             told.set(s.key, true)
-            out.push("{go.id}, {s.key}: a change from {short(s.from)} to {short(s.to)} is only known to {if turn == 0 { "Go" } else { "Codi" }}")
+            let what = "{go.id}, {s.key}"
+            out.push(Difference { what: "{what}, a change", text: "{what}: a change from {short(s.from)} to {short(s.to)} is only known to {if turn == 0 { "Go" } else { "Codi" }}" })
         }
     }
     return out
