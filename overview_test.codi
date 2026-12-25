@@ -171,7 +171,7 @@ fn repeated(t: Text, times: Int) -> Text {
     return out
 }
 
-// One source as the page gets it, with items `a` and `b`, and changes as "hours ago, item, value, before, after". With an `m`, it is minutes.
+// One source as the page gets it, with items `a` and `b`, also `c` if a change has added it, and changes as "hours ago, item, value, before, after". With an `m`, it is minutes.
 fn shown(id: Text, seen: Text, open: Int, changes: List[Text]) -> json.Json! {
     let now = try time.parse("2027-01-10T12:00:00Z")
     var list: List[Text] = []
@@ -181,23 +181,32 @@ fn shown(id: Text, seen: Text, open: Int, changes: List[Text]) -> json.Json! {
         let at = now.plus(-ago).text()
         list.push(if p[2] == "added" or p[2] == "removed" { "\{\"at\":\"{at}\",\"id\":\"{p[1]}\",\"what\":\"{p[2]}\"\}" } else { "\{\"at\":\"{at}\",\"id\":\"{p[1]}\",\"what\":\"changed\",\"metric\":\"{p[2]}\",\"before\":{p[3]},\"after\":{p[4]}\}" })
     }
-    return json.parse("\{\"sources\":[\{\"id\":\"{id}\",\"name\":\"N\",\"state\":\"current\",\"last_success\":\"{seen}\",\"kinds\":[],\"entities\":[\{\"id\":\"a\",\"observed_at\":\"{seen}\",\"values\":\{\"open\":{open}\}\},\{\"id\":\"b\"\}],\"changes\":[{list.join(",")}]\}]\}")
+    let more = match changes.find(fn(c) = c.contains(", c, ")) { Some(c) => if c.ends_with("added") { ",\{\"id\":\"c\"\}" } else { "" }, None => "" }
+    return json.parse("\{\"sources\":[\{\"id\":\"{id}\",\"name\":\"N\",\"state\":\"current\",\"last_success\":\"{seen}\",\"kinds\":[],\"entities\":[\{\"id\":\"a\",\"observed_at\":\"{seen}\",\"values\":\{\"open\":{open}\}\},\{\"id\":\"b\"\}{more}],\"changes\":[{list.join(",")}]\}]\}")
 }
 test "comparing two versions" {
     let now = try time.parse("2027-01-10T12:00:00Z")
     let early = "2027-01-10T11:50:00Z"
     let late = "2027-01-10T11:59:00Z"
-    let of = fn(a: json.Json, b: json.Json) -> List[Text]! = compare.differences(a, b, now)
+    let of = fn(a: json.Json, b: json.Json) -> List[Text]! = (try compare.differences(a, b, now)).map(fn(d) = d.text)
     // GitHub's items carry the time of looking, so it may differ. A server's report has a time of its own.
     expect (try of(try shown("github", early, 1, []), try shown("github", late, 1, []))) == [] and (try of(try shown("servers", early, 1, []), try shown("servers", late, 1, []))).len == 1
     expect (try of(try shown("github", early, 1, []), try shown("github", early, 2, []))).len == 1 and (try of(try shown("github", early, 1, []), try shown("servers", early, 1, []))) == ["the sources are github in Go, servers in Codi"]
-    let changes = fn(a: List[Text], b: List[Text]) -> Int! = (try of(try shown("github", early, 1, a), try shown("github", early, 1, b))).len
+    // Both show the same now: what the newest change says.
+    let after = fn(a: List[Text], b: List[Text]) -> Int! {
+        for l in [a, b] { match l.find(fn(c) = c.contains(", a, open, ")) { Some(c) => return try c.split(", ")[4].parse_int(), None => {} } }
+        return 1
+    }
+    let changes = fn(a: List[Text], b: List[Text]) -> Int! {
+        let open = try after(a, b)
+        return (try of(try shown("github", early, open, a), try shown("github", early, open, b))).filter(fn(t) = not t.ends_with("only in Go") and not t.ends_with("only in Codi")).len
+    }
     // One looked more often, and saw a step in between.
     expect (try changes(["3, a, open, 2, 3", "4, a, open, 1, 2"], ["3, a, open, 1, 3"])) == 0
     // Something came and went between two looks of the other one.
     expect (try changes(["3, a, open, 2, 1", "4, a, open, 1, 2"], [])) == 0 and (try changes([], ["3, c, removed", "4, c, added"])) == 0
     // A real change that only one of them knows, in both directions.
-    expect (try changes(["3, a, open, 1, 2"], [])) == 1 and (try changes([], ["3, c, added"])) == 1 and (try changes(["3, a, open, 1, 2"], ["3, b, open, 1, 2"])) == 2
+    expect (try changes(["3, a, open, 1, 2"], [])) == 1 and (try of(try shown("github", early, 1, []), try shown("github", early, 1, ["3, c, added"]))) == ["github, c: only in Codi"] and (try changes(["3, a, open, 1, 2"], ["3, b, open, 1, 2"])) == 2
     // Too new, or too old to say.
     expect (try changes(["0, a, open, 1, 2"], [])) == 0 and (try changes(["30, a, open, 1, 2"], [])) == 0
     // A full list says nothing about what is older than its end.
@@ -219,7 +228,7 @@ test "comparing two versions" {
     var other: List[Text] = []
     for i in 0..100 { other.push("371m, y{i}, added") }
     let only = fn(l: List[Text]) = l.filter(fn(t) = t.contains(", a open"))
-    let told = fn(x: List[Text], y: List[Text]) -> List[Text]! = only(try of(try shown("github", early, 1, x), try shown("github", early, 1, y)))
+    let told = fn(x: List[Text], y: List[Text]) -> List[Text]! = only(try of(try shown("github", early, try after(x, y), x), try shown("github", early, try after(x, y), y)))
     expect (try told(busy, other)) == [] and (try told(other, busy)) == []
     busy[1] = "289m, z, added"
     busy[2] = "300m, y0, added"
@@ -233,4 +242,28 @@ test "comparing two versions" {
     // A real change is still told next to a full list.
     half[0] = "120m, a, open, 1, 2"
     expect (try told(half, other)) == ["github, a open: a change from 1 to 2 is only known to Go"] and (try told(other, half)) == ["github, a open: a change from 1 to 2 is only known to Codi"]
+    // What the trial met three hours later: a short step long ago, and a new one that Go does not know yet. Go still shows 0, as always.
+    expect (try of(try shown("github", early, 0, []), try shown("github", early, 1, ["11m, a, open, 0, 1", "61m, a, open, 1, 0", "77m, a, open, 0, 1"]))) == ["github, a open: 0 in Go, 1 in Codi"]
+    // Every value is told by itself, and so is everything else about an item.
+    let one = fn(entity: Text) -> json.Json! = json.parse("\{\"sources\":[\{\"id\":\"servers\",\"entities\":[{entity}]\}]\}")
+    let apart = fn(a: Text, b: Text) -> List[Text]! = of(try one("\{\"id\":\"s\",{a}\}"), try one("\{\"id\":\"s\",{b}\}"))
+    expect (try apart("\"status\":\"ok\",\"values\":\{\"x\":1,\"y\":2,\"z\":3\}", "\"status\":\"attention\",\"values\":\{\"x\":1,\"y\":5\}")) == ["servers, s status: \"ok\" in Go, \"attention\" in Codi", "servers, s y: 2 in Go, 5 in Codi", "servers, s z: 3 in Go, null in Codi"]
+    expect (try apart("\"name\":\"n\"", "\"name\":\"n\",\"values\":\{\"x\":1\}")) == ["servers, s values: null in Go, \{\"x\": 1\} in Codi"] and (try of(try one("\{\"id\":\"s\"\}"), try one("\{\"id\":\"t\"\}"))) == ["servers, s: only in Go", "servers, t: only in Codi"]
+}
+test "what the other one shows, in the words of the changes" {
+    let now = try time.parse("2027-01-10T12:00:00Z")
+    let made = fn(change: Text) -> json.Json! = json.parse("\{\"sources\":[\{\"id\":\"servers\",\"entities\":[\{\"id\":\"s\",\"name\":\"new\",\"status\":\"attention\",\"values\":\{\"x\":1\}\}],\"changes\":[{change}]\}]\}")
+    let told = fn(what: Text) -> List[compare.Difference]! = compare.differences(try made("\{\"at\":\"2027-01-10T09:00:00Z\",\"id\":\"s\",{what}\}"), try made(""), now)
+    // Go saw that something became what both show now, and Codi has missed that.
+    for what in ["\"what\":\"added\"", "\"what\":\"changed\",\"metric\":\"name\",\"before\":\"old\",\"after\":\"new\"", "\"what\":\"changed\",\"metric\":\"status\",\"before\":\"OK\",\"after\":\"Needs attention\"", "\"what\":\"changed\",\"metric\":\"x\",\"after\":1"] { expect (try told(what)).len == 1 }
+    // Before it became something else for a moment, it was what Codi has shown all the time.
+    for what in ["\"what\":\"changed\",\"metric\":\"name\",\"before\":\"new\",\"after\":\"old\"", "\"what\":\"changed\",\"metric\":\"status\",\"before\":\"Needs attention\",\"after\":\"OK\"", "\"what\":\"removed\"", "\"what\":\"changed\",\"metric\":\"x\",\"before\":1"] { expect (try told(what)).len == 0 }
+    // A change that was missed is another thing than a value that is behind.
+    expect (try told("\"what\":\"changed\",\"metric\":\"x\",\"before\":0,\"after\":1")).map(fn(d) = d.what) == ["servers, s x, a change"]
+}
+test "a difference counts if it is there at every try" {
+    let d = fn(l: List[Text]) = l.map(fn(t) = compare.Difference { what: t.split(":")[0], text: t })
+    let left = fn(a: List[Text], b: List[Text]) = compare.unsettled(d(a), d(b)).map(fn(x) = x.text)
+    // It is still the same thing when its value has moved on. What is new does not count yet, and what was settled once is gone.
+    expect left(["a: 1", "b: 1"], ["a: 2", "c: 1"]) == ["a: 2"] and left([], ["a: 1"]) == [] and left(["a: 1"], []) == [] and left(left(["a: 1", "b: 1"], ["b: 1"]), ["a: 1", "b: 1"]) == ["b: 1"]
 }

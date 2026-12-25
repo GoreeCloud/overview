@@ -1,6 +1,6 @@
 # Thirty days side by side
 
-Internal document revision: rev.2. Last edited: 2026-12-25T09:50:00Z.
+Internal document revision: rev.3. Last edited: 2026-12-25T11:19:32Z.
 
 The Go and the Codi version of the dashboard run next to each other on one computer, with the same real sources, for 30 days. Every hour, `trial.codi` compares what they show. The Codi version may take over only if they agree. See [The version in Codi](CODI.md).
 
@@ -17,11 +17,13 @@ Both answer only on the computer itself. They start with the computer and again 
 ## How they are compared
 
 - Everything that the page shows about a source has to be the same: state, items, status, reasons and values.
-- They look at GitHub at different moments, so something new can reach one a little earlier. The comparison tries again for up to 40 minutes. Only what stays different counts.
+- They look at GitHub at different moments, so something new can reach one a little earlier. The comparison tries again for up to 40 minutes. Each value has to be the same once within that time, and only a value that never was counts. What begins to differ meanwhile is left to the next comparison.
 - A change that one of them listed must be known to the other. A step that came and went between two looks is no difference, if it lasted no longer than an hour.
 - The line in the file also says how much memory and processor time each has used.
 
 On December 25, 2026, the comparison itself was corrected, and the 30 days went on. It had read a step of 16 minutes as a missed change, because the end of the list of changes lay between its two halves. Since then it goes by how long a value lasted. That also shows long steps that one version missed, which went unnoticed before.
+
+A second correction on the same day: until then, everything had to be the same in one moment. When many repositories change, that moment may never come, although both versions are right. Now each value is waited for by itself. The first correction also had a mistake: it compared a step with the newest value of the version that saw it, and not with the value that the other one shows.
 
 ## Install
 

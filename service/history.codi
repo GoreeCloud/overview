@@ -58,7 +58,7 @@ fn compare(d: observation.About, old: observation.Entity, e: observation.Entity,
     }
     return out
 }
-fn status_text(s: Text) -> Text = match s { "ok" => "OK", "attention" => "Needs attention", "unknown" => "Unknown", _ => "Not assessed" }
+pub fn status_text(s: Text) -> Text = match s { "ok" => "OK", "attention" => "Needs attention", "unknown" => "Unknown", _ => "Not assessed" }
 fn trimmed(changes: List[Change], now: time.Time) -> List[Change] {
     var kept: List[Change] = []
     for c in changes {
